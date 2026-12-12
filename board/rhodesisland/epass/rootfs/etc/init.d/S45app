@@ -75,7 +75,9 @@ supervise() {
 
 case "$1" in
     start)
-        supervise &
+        # 手动从 adb/串口启动时，shell 退出会给后台 supervise 发 HUP；忽略它。
+        trap '' HUP
+        supervise >/dev/null 2>&1 &
         echo $! > "$PIDFILE"
         ;;
     stop)
