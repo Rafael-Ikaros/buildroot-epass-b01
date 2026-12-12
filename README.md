@@ -88,7 +88,7 @@ USB 切到 MTP 后，存储名 **系统** 对应 `/assets`：
 - 配置：`/assets/bambulab.txt`
 - 日志：`/assets/bambulab.log`（512KB×3 轮转 `.1`~`.3`）
 - 状态：`/assets/bambulab_status.txt`
-- 健康自检：`/assets/bambu_health.txt`（uptime、RSS、WiFi IP、LAN/云端、相机、帧数/错误/重连、状态/温度）
+- 健康自检：`/assets/bambu_health.txt`（uptime、RSS、WiFi IP/RSSI、LAN/云端、相机、帧数/错误/重连、状态/温度）
 - 自动日志：`/assets/bambulab.log`，512KB×3 轮转；每 60 秒一条 `[HEALTH]`
 
 模板见 [bambulab.txt.example](package/bambu_panel/src/bambulab.txt.example)。

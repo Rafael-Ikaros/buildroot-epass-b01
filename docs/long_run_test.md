@@ -60,6 +60,7 @@ app starts       : 1  (1 expected)
 duration         : 86400 s (~24.00 h)
 RSS KB           : min 7000 / max 7600 / last 7300 / delta 300
 WiFi             : 192.168.6.147
+RSSI dBm         : min -60 / max -27 / last -40
 link samples     : {'LAN': 1438, 'LAN失败→云端': 2}
 camera states    : {'实时画面': 1430, '摄像头流中断，重连中': 10}
 frames           : +170000

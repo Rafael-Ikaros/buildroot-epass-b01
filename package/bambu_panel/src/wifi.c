@@ -4,6 +4,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <time.h>
 #include <unistd.h>
 
 static int run(const char *cmd)
@@ -24,6 +25,44 @@ static int contains_unsafe(const char *s)
             return 1;
     }
     return 0;
+}
+
+int bambu_wifi_rssi(void)
+{
+    static int cached = -127;
+    static time_t cached_at;
+    time_t now = time(NULL);
+    if (cached_at && now - cached_at < 5) return cached;
+
+    int rssi = -127;
+    FILE *f = fopen("/proc/net/wireless", "r");
+    if (f) {
+        char line[256];
+        while (fgets(line, sizeof(line), f)) {
+            if (strncmp(line, "wlan0:", 6) != 0) continue;
+            char status[32];
+            int link = 0;
+            float level = 0;
+            char *p = strchr(line, ':');
+            if (p && sscanf(p + 1, "%31s %d %f", status, &link, &level) == 3)
+                rssi = (int)level;
+            break;
+        }
+        fclose(f);
+    } else {
+        FILE *p = popen("iw dev wlan0 station dump 2>/dev/null", "r");
+        if (p) {
+            char line[256];
+            while (fgets(line, sizeof(line), p)) {
+                char *s = strstr(line, "signal:");
+                if (s) { rssi = atoi(s + 7); break; }
+            }
+            pclose(p);
+        }
+    }
+    cached = rssi;
+    cached_at = now;
+    return rssi;
 }
 
 int bambu_wifi_apply(const bambu_config_t *cfg)

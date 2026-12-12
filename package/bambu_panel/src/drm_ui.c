@@ -4,6 +4,7 @@
 #include "input.h"
 #include "bambu_mqtt.h"
 #include "camera.h"
+#include "wifi.h"
 
 #include <fcntl.h>
 #include <stdint.h>
@@ -95,6 +96,9 @@ static int g_stop_confirm;
 static lv_timer_t *g_stop_timer;
 
 static uint32_t cam_seq;
+static uint32_t fps_last_ms;
+static unsigned long fps_last_frames;
+static int fps_x10;
 
 static uint32_t tick_ms(void)
 {
@@ -665,16 +669,32 @@ static void ui_timer_cb(lv_timer_t *t)
     char age[24];
     if (cst.last_frame_age_s >= 0) snprintf(age, sizeof(age), "%lds", cst.last_frame_age_s);
     else snprintf(age, sizeof(age), "-");
+
+    uint32_t now_ms = tick_ms();
+    if (fps_last_ms && now_ms > fps_last_ms && cst.frames >= fps_last_frames) {
+        uint32_t dt = now_ms - fps_last_ms;
+        if (dt >= 1500) {
+            fps_x10 = (int)((cst.frames - fps_last_frames) * 10000 / dt);
+            fps_last_ms = now_ms;
+            fps_last_frames = cst.frames;
+        }
+    } else {
+        fps_last_ms = now_ms;
+        fps_last_frames = cst.frames;
+    }
+    int rssi = bambu_wifi_rssi();
+
     if (U.diag_lbl)
-        lv_label_set_text_fmt(U.diag_lbl, "帧 %lu  错 %lu  龄 %s",
-                              cst.frames, cst.decode_errors + cst.connect_errors, age);
+        lv_label_set_text_fmt(U.diag_lbl, "帧 %lu  %d.%dfps  错 %lu  %ddBm",
+                              cst.frames, fps_x10 / 10, fps_x10 % 10,
+                              cst.decode_errors + cst.connect_errors, rssi);
     if (U.win_diag_lbl) {
         if (st.error) {
             lv_label_set_text(U.win_diag_lbl, st.message);
             lv_obj_set_style_text_color(U.win_diag_lbl, lv_color_hex(0xFF5252), 0);
         } else {
-            lv_label_set_text_fmt(U.win_diag_lbl, "帧 %lu  龄 %s",
-                                  cst.frames, age);
+            lv_label_set_text_fmt(U.win_diag_lbl, "帧 %lu  %d.%dfps  %ddBm",
+                                  cst.frames, fps_x10 / 10, fps_x10 % 10, rssi);
             lv_obj_set_style_text_color(U.win_diag_lbl, lv_color_hex(0x78909C), 0);
         }
         U.win_dirty = 1;
