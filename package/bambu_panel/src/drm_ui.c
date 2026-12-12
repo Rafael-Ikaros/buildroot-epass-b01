@@ -621,6 +621,8 @@ static void ui_timer_cb(lv_timer_t *t)
     lv_label_set_text_fmt(U.temp_bed_lbl, "%.1f°C", st.bed_c);
     lv_label_set_text_fmt(U.temp_chamber_lbl, "%.1f°C", st.chamber_c);
     lv_label_set_text(U.msg_lbl, st.error ? st.message : "");
+    lv_obj_set_style_text_color(U.msg_lbl,
+        st.error ? lv_color_hex(0xFF5252) : lv_color_hex(0x90A4AE), 0);
     bambu_link_kind_t lk = bambu_mqtt_link_kind();
     if (U.win_root) {
         lv_label_set_text(U.win_name_lbl, st.printer_name[0] ? st.printer_name : "未配置");
@@ -653,13 +655,28 @@ static void ui_timer_cb(lv_timer_t *t)
     const char *cam_state = bambu_camera_state_text();
     bambu_camera_stats_t cst;
     bambu_camera_get_stats(&cst);
+    if (U.cam_has_frame && cst.last_frame_age_s > 10) {
+        U.cam_has_frame = 0;
+        if (U.cam_ok)
+            drmModeSetPlane(U.fd, U.cam_plane, 0, 0, 0,
+                            0, 0, 0, 0, 0, 0, 0, 0);
+        BAMBU_LOGW("摄像头画面超时，隐藏视频层等待重连");
+    }
+    char age[24];
+    if (cst.last_frame_age_s >= 0) snprintf(age, sizeof(age), "%lds", cst.last_frame_age_s);
+    else snprintf(age, sizeof(age), "-");
     if (U.diag_lbl)
-        lv_label_set_text_fmt(U.diag_lbl, "帧 %lu  错 %lu  重连 %lu",
-                              cst.frames, cst.decode_errors + cst.connect_errors,
-                              cst.reconnects);
+        lv_label_set_text_fmt(U.diag_lbl, "帧 %lu  错 %lu  龄 %s",
+                              cst.frames, cst.decode_errors + cst.connect_errors, age);
     if (U.win_diag_lbl) {
-        lv_label_set_text_fmt(U.win_diag_lbl, "帧 %lu  错 %lu",
-                              cst.frames, cst.decode_errors + cst.connect_errors);
+        if (st.error) {
+            lv_label_set_text(U.win_diag_lbl, st.message);
+            lv_obj_set_style_text_color(U.win_diag_lbl, lv_color_hex(0xFF5252), 0);
+        } else {
+            lv_label_set_text_fmt(U.win_diag_lbl, "帧 %lu  龄 %s",
+                                  cst.frames, age);
+            lv_obj_set_style_text_color(U.win_diag_lbl, lv_color_hex(0x78909C), 0);
+        }
         U.win_dirty = 1;
     }
     if (U.cam_placeholder) {
@@ -670,6 +687,9 @@ static void ui_timer_cb(lv_timer_t *t)
             if (strstr(cam_state, "失败") || strstr(cam_state, "中断")) {
                 lv_label_set_text(U.cam_placeholder, "相机连接失败\n请检查网络/打印机");
                 lv_obj_set_style_text_color(U.cam_placeholder, lv_color_hex(0xFF8A80), 0);
+            } else if (strstr(cam_state, "实时")) {
+                lv_label_set_text(U.cam_placeholder, "画面超时\n等待重连");
+                lv_obj_set_style_text_color(U.cam_placeholder, lv_color_hex(0xFFB300), 0);
             } else {
                 lv_label_set_text(U.cam_placeholder, "相机连接中…\n等待画面");
                 lv_obj_set_style_text_color(U.cam_placeholder, lv_color_hex(0x90A4AE), 0);
@@ -1026,12 +1046,14 @@ static void build_ui(void)
         lv_label_set_text(U.win_diag_lbl, "帧 0  错 0");
         lv_obj_set_style_text_font(U.win_diag_lbl, g_font_small, 0);
         lv_obj_set_style_text_color(U.win_diag_lbl, lv_color_hex(0x78909C), 0);
+        lv_label_set_long_mode(U.win_diag_lbl, LV_LABEL_LONG_DOT);
+        lv_obj_set_width(U.win_diag_lbl, 230);
         lv_obj_align(U.win_diag_lbl, LV_ALIGN_TOP_LEFT, 8, 220);
 
         U.win_link_lbl = lv_label_create(U.win_root);
         lv_label_set_text(U.win_link_lbl, "离线");
         lv_obj_set_style_text_font(U.win_link_lbl, g_font_small, 0);
-        lv_obj_align(U.win_link_lbl, LV_ALIGN_TOP_RIGHT, -6, 220);
+        lv_obj_align(U.win_link_lbl, LV_ALIGN_TOP_RIGHT, -6, 240);
         U.win_dirty = 1;
     }
 
