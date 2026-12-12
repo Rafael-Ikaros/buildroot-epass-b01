@@ -6,7 +6,11 @@
 #include "status.h"
 #include "wifi.h"
 
+#include <arpa/inet.h>
 #include <fcntl.h>
+#include <net/if.h>
+#include <sys/ioctl.h>
+#include <sys/socket.h>
 #include <pthread.h>
 #include <sys/file.h>
 #include <signal.h>
@@ -20,6 +24,7 @@
 #define CONFIG_EXAMPLE "/assets/bambulab.txt.example"
 #define LOG_PATH "/assets/bambulab.log"
 #define STATUS_PATH "/assets/bambulab_status.txt"
+#define HEALTH_PATH "/assets/bambu_health.txt"
 
 static volatile int g_running = 1;
 static int g_lock_fd = -1;
@@ -71,6 +76,51 @@ static void *mock_thread(void *arg)
         sleep(2);
     }
     return NULL;
+}
+
+static void get_wlan_ip(char *out, size_t len)
+{
+    int fd = socket(AF_INET, SOCK_DGRAM, 0);
+    struct ifreq ifr;
+    memset(&ifr, 0, sizeof(ifr));
+    snprintf(ifr.ifr_name, sizeof(ifr.ifr_name), "wlan0");
+    if (fd >= 0 && ioctl(fd, SIOCGIFADDR, &ifr) == 0) {
+        struct sockaddr_in *sin = (struct sockaddr_in *)&ifr.ifr_addr;
+        snprintf(out, len, "%s", inet_ntoa(sin->sin_addr));
+    } else {
+        snprintf(out, len, "none");
+    }
+    if (fd >= 0) close(fd);
+}
+
+static void write_health(const bambu_config_t *cfg)
+{
+    bambu_status_t st;
+    bambu_status_get(&st);
+    char ip[32];
+    get_wlan_ip(ip, sizeof(ip));
+    char tmp[128];
+    snprintf(tmp, sizeof(tmp), "%s.tmp", HEALTH_PATH);
+    FILE *f = fopen(tmp, "w");
+    if (!f) return;
+    fprintf(f, "time=%ld\n", (long)time(NULL));
+    fprintf(f, "mode=%s\n", bambu_mode_name(cfg->mode));
+    fprintf(f, "rotation=%d\n", cfg->rotation);
+    fprintf(f, "window_corner=%s\n", cfg->window_corner);
+    fprintf(f, "wifi_ip=%s\n", ip);
+    fprintf(f, "mqtt_link=%s\n", bambu_mqtt_link_text());
+    fprintf(f, "camera=%s\n", bambu_camera_state_text());
+    fprintf(f, "printer=%s\n", st.printer_name);
+    fprintf(f, "serial=%s\n", st.serial);
+    fprintf(f, "state=%s\n", st.state_cn);
+    fprintf(f, "progress=%d\n", st.progress);
+    fprintf(f, "remaining_min=%d\n", st.remaining_min);
+    fprintf(f, "nozzle=%.1f\n", st.nozzle_c);
+    fprintf(f, "bed=%.1f\n", st.bed_c);
+    fprintf(f, "chamber=%.1f\n", st.chamber_c);
+    fprintf(f, "message=%s\n", st.message);
+    fclose(f);
+    rename(tmp, HEALTH_PATH);
 }
 
 static void ensure_config_template(void)
@@ -161,6 +211,7 @@ int main(int argc, char **argv)
             last_status = now;
             if (bambu_status_write_file(STATUS_PATH) != 0)
                 BAMBU_LOGW("写入状态文件 %s 失败", STATUS_PATH);
+            write_health(&cfg);
         }
     }
 

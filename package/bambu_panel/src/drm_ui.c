@@ -69,6 +69,8 @@ static struct {
     lv_obj_t *win_temp_lbl;
     lv_obj_t *win_link_lbl;
     lv_obj_t *cam_placeholder;
+    lv_obj_t *cam_lbl;
+    lv_obj_t *win_cam_lbl;
     int ready;
 } U = { .fd = -1 };
 
@@ -584,6 +586,18 @@ static void ui_timer_cb(lv_timer_t *t)
         }
     }
 
+    const char *cam_state = bambu_camera_state_text();
+    if (U.cam_lbl) {
+        lv_label_set_text_fmt(U.cam_lbl, "相机：%s", cam_state);
+        lv_obj_set_style_text_color(U.cam_lbl,
+            (strstr(cam_state, "实时") || strstr(cam_state, "已连接")) ?
+                lv_color_hex(0x00E676) : lv_color_hex(0x78909C), 0);
+    }
+    if (U.win_cam_lbl) {
+        lv_label_set_text_fmt(U.win_cam_lbl, "相机：%s", cam_state);
+        U.win_dirty = 1;
+    }
+
     lv_label_set_text(U.link_lbl, bambu_mqtt_link_text());
     lv_color_t lc = lv_color_hex(0x78909C);
     if (lk == BAMBU_LINK_LAN) lc = lv_color_hex(0x00E676);
@@ -853,6 +867,12 @@ static void build_ui(void)
     lv_obj_set_style_text_color(U.link_lbl, lv_color_hex(0xFFB300), 0);
     lv_obj_align(U.link_lbl, LV_ALIGN_BOTTOM_RIGHT, -20, -18);
 
+    U.cam_lbl = lv_label_create(U.ui_root);
+    lv_label_set_text(U.cam_lbl, "相机：未启动");
+    lv_obj_set_style_text_font(U.cam_lbl, g_font_small, 0);
+    lv_obj_set_style_text_color(U.cam_lbl, lv_color_hex(0x78909C), 0);
+    lv_obj_align(U.cam_lbl, LV_ALIGN_BOTTOM_LEFT, 20, -18);
+
     if (g_rotation == 90 || g_rotation == 270) {
         U.win_root = lv_obj_create(U.scr);
         lv_obj_set_size(U.win_root, 360, 260);
@@ -897,6 +917,12 @@ static void build_ui(void)
         lv_obj_set_style_text_font(U.win_temp_lbl, g_font_small, 0);
         lv_obj_set_style_text_color(U.win_temp_lbl, lv_color_hex(0xE0E0E0), 0);
         lv_obj_align(U.win_temp_lbl, LV_ALIGN_TOP_LEFT, 8, 176);
+
+        U.win_cam_lbl = lv_label_create(U.win_root);
+        lv_label_set_text(U.win_cam_lbl, "相机：未启动");
+        lv_obj_set_style_text_font(U.win_cam_lbl, g_font_small, 0);
+        lv_obj_set_style_text_color(U.win_cam_lbl, lv_color_hex(0x90A4AE), 0);
+        lv_obj_align(U.win_cam_lbl, LV_ALIGN_TOP_LEFT, 8, 202);
 
         U.win_link_lbl = lv_label_create(U.win_root);
         lv_label_set_text(U.win_link_lbl, "离线");

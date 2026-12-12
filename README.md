@@ -11,7 +11,7 @@ LAN MQTT 状态；X2D 目前只做纯云端状态（本地流后续接）。
 - 显示：竖屏仪表盘；90/270 横屏全屏摄像头 + 右上浮窗；UI 元素单独旋转
 - 交互：纯监控，默认 `keys_enable=0`，不接按键
 
-![A1 监控界面](docs/screenshots/bambu_a1_live.png)
+![A1 监控界面](docs/screenshots/bambu_a1_health.png)
 
 ## 文档索引
 
@@ -86,6 +86,7 @@ USB 切到 MTP 后，存储名 **系统** 对应 `/assets`：
 - 配置：`/assets/bambulab.txt`
 - 日志：`/assets/bambulab.log`（256KB 轮转 `.1`）
 - 状态：`/assets/bambulab_status.txt`
+- 健康自检：`/assets/bambu_health.txt`（WiFi IP、LAN/云端、相机、状态/温度）
 
 模板见 [bambulab.txt.example](package/bambu_panel/src/bambulab.txt.example)。
 
