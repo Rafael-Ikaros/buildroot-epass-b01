@@ -4,32 +4,62 @@
 #
 # 从 S00app 独立出来：等主 app 起来后再拉起 usb_aio_handler，
 # 避免 USB gadget 枚举跟主程序启动争抢显示/存储资源。
+#
+# USB 默认功能由 /etc/usb_default 决定（adb / mtp / epass / fido / display）。
+# 默认 adb：开机后不再等屏幕选择，主机插线即可 adb shell。
+# 需要 MTP 时执行：usbaioctl select mtp（切回 ADB：usbaioctl select adb）。
 
 PIDFILE=/var/run/usb_aio.pid
 POST_APP_DELAY=3
+DEFAULT_FILE=/etc/usb_default
 
 log() {
     echo "usb_aio: $*" > /dev/kmsg
 }
 
 wait_for_app() {
-    while ! pidof app_360 > /dev/null 2>&1 \
-        && ! pidof app_720 > /dev/null 2>&1 \
-        && ! pidof quick_start > /dev/null 2>&1; do
+    # Bambu 面板启动后会占住 DRM，USB 等它起来再枚举
+    while ! pidof bambu_panel > /dev/null 2>&1 \
+        && ! pidof app_360 > /dev/null 2>&1 \
+        && ! pidof app_720 > /dev/null 2>&1; do
         sleep 1
     done
 }
 
+wait_for_ctl() {
+    i=0
+    while [ "$i" -lt 50 ]; do
+        usbaioctl status > /dev/null 2>&1 && return 0
+        sleep 0.2
+        i=$((i + 1))
+    done
+    return 1
+}
+
+apply_default() {
+    command -v usbaioctl > /dev/null 2>&1 || return 0
+    mode=$(cat "$DEFAULT_FILE" 2>/dev/null)
+    [ -n "$mode" ] || mode=adb
+    [ "$mode" = "greeter" ] && return 0
+    if wait_for_ctl; then
+        usbaioctl select "$mode" > /dev/kmsg 2>&1
+        log "default usb function: $mode"
+    else
+        log "usbaioctl not ready, keep greeter"
+    fi
+}
+
 start() {
-    # USB gadget 总管：greeter 枚举 -> 屏上选功能 -> 重枚举
+    # USB gadget 总管：默认功能自动选择，不再依赖屏幕 greeter
     command -v usb_aio_handler > /dev/null || exit 0
     # 后台等待主 app 启动后再延迟拉起
     (
-        log "waiting for app_360 / app_720 / quick_start"
+        log "waiting for bambu_panel / app_360 / app_720"
         wait_for_app
         sleep "$POST_APP_DELAY"
         log "starting usb_aio_handler (app up + ${POST_APP_DELAY}s)"
         start-stop-daemon -S -q -m -b -p "$PIDFILE" -x "$(command -v usb_aio_handler)"
+        apply_default
     ) &
 }
 

@@ -1,0 +1,43 @@
+--- a/drivers/gpu/drm/panel/panel-simple.c
++++ b/drivers/gpu/drm/panel/panel-simple.c
+@@ -1465,6 +1465,30 @@ static const struct panel_desc lattland_hsd_nv3052 = {
+ 	.bus_format = MEDIA_BUS_FMT_RGB565_1X16,
+ };
+ 
++static const struct drm_display_mode rhodesisland_lcd10_mode = {
++	.clock = 76262,
++	.hdisplay = 800,
++	.hsync_start = 800 + 70,
++	.hsync_end = 800 + 70 + 20,
++	.htotal = 800 + 70 + 20 + 70,
++	.vdisplay = 1280,
++	.vsync_start = 1280 + 16,
++	.vsync_end = 1280 + 16 + 6,
++	.vtotal = 1280 + 16 + 6 + 22,
++	.flags = DRM_MODE_FLAG_NHSYNC | DRM_MODE_FLAG_NVSYNC,
++};
++
++static const struct panel_desc rhodesisland_lcd10 = {
++	.modes = &rhodesisland_lcd10_mode,
++	.num_modes = 1,
++	.bpc = 6,
++	.size = {
++		.width = 135,
++		.height = 216,
++	},
++	.bus_format = MEDIA_BUS_FMT_RGB565_1X16,
++};
++
+ static const struct drm_display_mode sargon_papyrus_mode = {
+ 	.clock = 64000,
+ 	.hdisplay = 720,
+@@ -3317,6 +3341,9 @@ static const struct of_device_id platform_of_match[] = {
+ 		.compatible = "lattland,hsd-nv3052",
+ 		.data = &lattland_hsd_nv3052,
+ 	}, {
++		.compatible = "rhodesisland,lcd10",
++		.data = &rhodesisland_lcd10,
++	}, {
+ 		.compatible = "sargon,papyrus",
+ 		.data = &sargon_papyrus,
+ 	}, {

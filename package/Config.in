@@ -11,6 +11,7 @@ menu "Target packages"
 
 menu "Audio and video applications"
 	source "package/epass_drm_app/Config.in"
+	source "package/bambu_panel/Config.in"
 	source "package/epass_applications/Config.in"
 	source "package/epass-fonts/Config.in"
 	source "package/epass_usb_responder/Config.in"

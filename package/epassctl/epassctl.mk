@@ -5,7 +5,7 @@
 ################################################################################
 
 
-EPASSCTL_VERSION = 3fb8a167298b4d050e5446eba0997ef2e5467006
+EPASSCTL_VERSION = 3c424bf
 EPASSCTL_SITE = https://github.com/rhodesepass/epassctl.git
 EPASSCTL_SITE_METHOD = git
 EPASSCTL_DEPENDENCIES = 

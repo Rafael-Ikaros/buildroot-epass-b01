@@ -1,0 +1,43 @@
+--- a/board/sunxi/srgn_splash.c
++++ b/board/sunxi/srgn_splash.c
+@@ -86,6 +86,8 @@
+  * (see kernel patch 0016). 24 MHz lands on 144/6 exact, 42.418 MHz on
+  * 297/7 (+0.025%, same as the kernel's fractional 297 MHz).
+  */
++static unsigned long srgn_pll3_khz;
++
+ static int srgn_pll_setup(int pclk_khz)
+ {
+ 	struct sunxi_ccm_reg * const ccm =
+@@ -116,6 +118,7 @@
+ 	       pclk_khz, best_pll, best_div, best_err);
+ 
+ 	clock_set_pll3(best_pll * 1000);
++	srgn_pll3_khz = best_pll;
+ 	for (timeout = 1000; timeout; timeout--) {
+ 		if (readl(&ccm->pll3_cfg) & CCM_PLL3_CTRL_LOCK)
+ 			break;
+@@ -131,14 +134,21 @@
+ {
+ 	struct sunxi_ccm_reg * const ccm =
+ 		(struct sunxi_ccm_reg *)SUNXI_CCM_BASE;
++	unsigned int debe_div = DIV_ROUND_UP(srgn_pll3_khz, 300000UL);
++
++	if (debe_div < 1)
++		debe_div = 1;
++	if (debe_div > 16)
++		debe_div = 16;
+ 
+ 	setbits_le32(&ccm->ahb_reset1_cfg, BIT(AHB_RESET_OFFSET_DE_BE0) |
+ 					   BIT(AHB_RESET_OFFSET_LCD0));
+ 	setbits_le32(&ccm->ahb_gate1, BIT(AHB_GATE_OFFSET_DE_BE0) |
+ 				      BIT(AHB_GATE_OFFSET_LCD0));
+ 	setbits_le32(&ccm->dram_clk_gate, BIT(CCM_DRAM_GATE_OFFSET_DE_BE0));
+-	/* BE from pll-video 1:1 (144/297 MHz, both within DEBE reach) */
+-	writel(CCM_DE_CTRL_GATE | CCM_DE_CTRL_PLL3 | CCM_DE_CTRL_M(1),
++	printf("srgn: DEBE pll3 %lu kHz / %u = %lu kHz\n",
++	       srgn_pll3_khz, debe_div, srgn_pll3_khz / debe_div);
++	writel(CCM_DE_CTRL_GATE | CCM_DE_CTRL_PLL3 | CCM_DE_CTRL_M(debe_div),
+ 	       &ccm->be0_clk_cfg);
+ 	writel(CCM_LCD_CH0_CTRL_GATE | CCM_LCD_CH0_CTRL_PLL3,
+ 	       &ccm->lcd0_ch0_clk_cfg);

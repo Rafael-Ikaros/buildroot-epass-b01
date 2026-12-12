@@ -30,6 +30,7 @@ from PIL import Image
 PANELS = {
     "mostima": {"scanout": (360, 640), "visible": (360, 640), "offset": (0, 0)},
     "hsd_nv3052": {"scanout": (720, 1280), "visible": (720, 1280), "offset": (0, 0)},
+    "LCD10": {"scanout": (800, 1280), "visible": (800, 1280), "offset": (0, 0)},
 }
 
 

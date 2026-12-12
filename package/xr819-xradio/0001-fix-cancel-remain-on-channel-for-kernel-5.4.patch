@@ -1,0 +1,32 @@
+mac80211 since 5.4 passes the vif to cancel_remain_on_channel; add the version guard matching upstream xradio master.
+
+--- a/sta.h
++++ b/sta.h
+@@ -64,7 +64,12 @@
+ 			     struct ieee80211_vif *vif,
+                              struct ieee80211_channel *chan,
+                              int duration, enum ieee80211_roc_type type);
++#if (LINUX_VERSION_CODE >= KERNEL_VERSION(5, 4, 0))
++int xradio_cancel_remain_on_channel(struct ieee80211_hw *hw,
++				    struct ieee80211_vif *vif);
++#else
+ int xradio_cancel_remain_on_channel(struct ieee80211_hw *hw);
++#endif
+ int xradio_set_arpreply(struct ieee80211_hw *hw, struct ieee80211_vif *vif);
+ u64 xradio_prepare_multicast(struct ieee80211_hw *hw,
+                              struct netdev_hw_addr_list *mc_list);
+--- a/sta.c
++++ b/sta.c
+@@ -973,7 +973,12 @@
+ 	return ret;
+ }
+ 
++#if (LINUX_VERSION_CODE >= KERNEL_VERSION(5, 4, 0))
++int xradio_cancel_remain_on_channel(struct ieee80211_hw *hw,
++				    struct ieee80211_vif *vif)
++#else
+ int xradio_cancel_remain_on_channel(struct ieee80211_hw *hw)
++#endif
+ {
+ 	struct xradio_common *hw_priv = hw->priv;
+ 

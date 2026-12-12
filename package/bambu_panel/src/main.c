@@ -1,0 +1,146 @@
+#include "bambu_mqtt.h"
+#include "camera.h"
+#include "config.h"
+#include "drm_ui.h"
+#include "log.h"
+#include "status.h"
+#include "wifi.h"
+
+#include <pthread.h>
+#include <signal.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include <time.h>
+#include <unistd.h>
+
+#define CONFIG_PATH "/assets/bambulab.txt"
+#define CONFIG_EXAMPLE "/assets/bambulab.txt.example"
+#define LOG_PATH "/assets/bambulab.log"
+#define STATUS_PATH "/assets/bambulab_status.txt"
+
+static volatile int g_running = 1;
+static pthread_t g_mock_thread;
+static volatile int g_mock_stop;
+
+static void on_signal(int sig)
+{
+    (void)sig;
+    g_running = 0;
+}
+
+static void *mock_thread(void *arg)
+{
+    (void)arg;
+    BAMBU_LOGI("Mock 模式已启动：不使用真实打印机，仅用于界面/配置验证");
+    bambu_status_set_printer("Mock P1S", "MOCK0001", "192.168.1.50");
+    bambu_status_set_connection(1, "Mock 数据");
+
+    int progress = 0;
+    while (!g_mock_stop) {
+        progress += 5;
+        if (progress > 100) progress = 0;
+        bambu_status_update("RUNNING", progress, (100 - progress) / 2,
+                            220.0f, 60.0f, 35.0f, "Mock 打印任务");
+        sleep(2);
+    }
+    return NULL;
+}
+
+static void ensure_config_template(void)
+{
+    if (access(CONFIG_PATH, F_OK) == 0)
+        return;
+
+    if (access(CONFIG_EXAMPLE, F_OK) == 0) {
+        char cmd[256];
+        snprintf(cmd, sizeof(cmd), "cp %s %s", CONFIG_EXAMPLE, CONFIG_PATH);
+        if (system(cmd) == 0) {
+            BAMBU_LOGI("未找到配置，已生成模板 %s，请通过 MTP 修改后重启",
+                       CONFIG_PATH);
+            return;
+        }
+    }
+    BAMBU_LOGW("未找到 %s，也没有模板可复制", CONFIG_PATH);
+}
+
+int main(int argc, char **argv)
+{
+    (void)argc;
+    (void)argv;
+
+    signal(SIGINT, on_signal);
+    signal(SIGTERM, on_signal);
+
+    bambu_status_init();
+    bambu_config_t cfg;
+    bambu_config_defaults(&cfg);
+
+    char err[256] = "";
+    int loaded = bambu_config_load(CONFIG_PATH, &cfg, err, sizeof(err));
+    bambu_log_init(LOG_PATH, cfg.log_level);
+    BAMBU_LOGI("Bambu 面板启动（版本 0.1，模式 %s）", bambu_mode_name(cfg.mode));
+
+    if (loaded != 0) {
+        BAMBU_LOGE("%s", err);
+        ensure_config_template();
+        bambu_status_set_error(1, "缺少配置文件，请通过 MTP 放入 bambulab.txt");
+    } else if (bambu_config_validate(&cfg, err, sizeof(err)) != 0) {
+        BAMBU_LOGE("配置不完整：%s", err);
+        bambu_status_set_error(1, err);
+    } else {
+        BAMBU_LOGI("配置读取成功：模式=%s，打印机=%s，序列号=%s",
+                   bambu_mode_name(cfg.mode),
+                   cfg.printer_ip[0] ? cfg.printer_ip : "(无)",
+                   cfg.printer_serial[0] ? cfg.printer_serial : "(无)");
+        bambu_status_set_printer(cfg.printer_name, cfg.printer_serial,
+                                 cfg.printer_ip);
+
+        if (bambu_wifi_apply(&cfg) != 0)
+            BAMBU_LOGW("Wi-Fi 未就绪，Bambu 连接可能失败；日志会继续写入");
+
+        if (cfg.mode == BAMBU_MODE_MOCK) {
+            pthread_create(&g_mock_thread, NULL, mock_thread, NULL);
+        } else if (cfg.mode == BAMBU_MODE_LAN) {
+            bambu_mqtt_start(&cfg);
+            if (cfg.camera)
+                bambu_camera_start(&cfg);
+        } else if (cfg.mode == BAMBU_MODE_CLOUD) {
+            bambu_mqtt_start(&cfg);
+            BAMBU_LOGI("云端模式：状态走云端 MQTT；本地摄像头不启动");
+        }
+    }
+
+    bambu_ui_set_keys_enabled(cfg.keys_enable);
+    bambu_ui_set_rotation(cfg.rotation);
+    bambu_ui_set_window_corner(cfg.window_corner);
+    bambu_ui_set_camera_expected(cfg.camera);
+    if (bambu_ui_init() != 0)
+        BAMBU_LOGW("状态屏初始化失败，将以无界面方式继续运行（日志/状态文件仍可用）");
+
+    time_t last_status = 0;
+    while (g_running) {
+        if (bambu_ui_ready())
+            bambu_ui_poll();
+        else
+            usleep(100 * 1000);
+
+        time_t now = time(NULL);
+        if (now != last_status) {
+            last_status = now;
+            if (bambu_status_write_file(STATUS_PATH) != 0)
+                BAMBU_LOGW("写入状态文件 %s 失败", STATUS_PATH);
+        }
+    }
+
+    BAMBU_LOGI("收到退出信号，正在停止…");
+    g_mock_stop = 1;
+    if (g_mock_thread) pthread_join(g_mock_thread, NULL);
+    bambu_mqtt_stop();
+    bambu_camera_stop();
+    bambu_ui_deinit();
+    bambu_status_write_file(STATUS_PATH);
+    BAMBU_LOGI("Bambu 面板已退出");
+    bambu_log_close();
+    return 0;
+}

@@ -1,0 +1,32 @@
+#!/bin/sh
+#
+# load XR819 SDIO wifi driver (cfg80211/mac80211 load as deps)
+#
+
+case "$1" in
+	start)
+		if [ ! -d /sys/module/xradio_wlan ]; then
+			echo "wifi: loading xradio_wlan" > /dev/kmsg
+			modprobe xradio_wlan 2> /dev/null
+		fi
+		# 把驱动收包线程提到 -10：F1C200s 是单核，UI 默认优先级下
+		# 会和 xradio_bh/软中断抢 CPU，实测吞吐 10Mbps -> 16Mbps。
+		i=0
+		while [ "$i" -lt 20 ]; do
+			bh=$(pidof xradio_bh 2>/dev/null)
+			if [ -n "$bh" ]; then
+				renice -10 -p "$bh" > /dev/null 2>&1
+				break
+			fi
+			sleep 0.5
+			i=$((i + 1))
+		done
+		;;
+	stop)
+		modprobe -r xradio_wlan 2> /dev/null
+		;;
+	*)
+		echo "Usage: $0 {start|stop}"
+		exit 1
+		;;
+esac

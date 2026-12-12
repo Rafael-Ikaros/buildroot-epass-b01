@@ -1,0 +1,438 @@
+--- a/board/sunxi/srgn_splash.c
++++ b/board/sunxi/srgn_splash.c
+@@ -33,16 +33,110 @@
+ 
+ /* same encoding as kernel SUN4I_BACKEND_LAY_FBFMT_RGB565 */
+ #define SRGN_DE_BE_LAYER_ATTR1_FMT_RGB565	(0x05 << 8)
++/* kernel SUN4I_BACKEND_REGBUFFCTL_AUTOLOAD_DIS */
++#define SRGN_DEBE_REGBUFFCTL_AUTOLOAD_DIS	BIT(1)
+ /* kernel patch 0004: SUN4I_TCON0_CTL_SWAP */
+ #define SRGN_TCON0_CTL_SWAP			BIT(23)
+ 
+ struct srgn_timing {
+ 	struct display_timing dt;
+ 	int pclk_khz;
++	int pclk_hz;
++	int dclk_phase;
++	const char *source;
+ };
+ 
+-static int srgn_get_timing(const void *blob, struct srgn_timing *t,
+-			   bool *swap_b_r, bool *has_de)
++static u32 srgn_fdt_u32(const void *blob, int node, const char *prop, u32 dflt)
++{
++	const fdt32_t *v;
++	int len;
++
++	v = fdt_getprop(blob, node, prop, &len);
++	if (!v || len < (int)sizeof(fdt32_t))
++		return dflt;
++	return fdt32_to_cpu(v[0]);
++}
++
++/*
++ * The kernel is the single source of truth for the panel mode.  Read
++ * /panel/display-timings/native-mode, which is exactly the mode the DRM
++ * panel driver (panel-simple) hands to sun4i_tcon0_mode_set_rgb().  The
++ * U-Boot splash therefore runs at the same dot clock and frame rate as
++ * the system it hands over to, even if a board tweaks only the kernel
++ * timing node.
++ */
++static int srgn_get_timing_panel(const void *blob, struct srgn_timing *t)
++{
++	const fdt32_t *v;
++	int panel, timings, mode = -1, len, sub;
++	u32 clk_hz, hact, vact, hfp, hs, hbp, vfp, vs, vbp;
++
++	panel = fdt_path_offset(blob, "/panel");
++	if (panel < 0)
++		return -1;
++	timings = fdt_subnode_offset(blob, panel, "display-timings");
++	if (timings < 0)
++		return -1;
++
++	v = fdt_getprop(blob, timings, "native-mode", &len);
++	if (v && len >= (int)sizeof(fdt32_t))
++		mode = fdt_node_offset_by_phandle(blob, fdt32_to_cpu(v[0]));
++	if (mode < 0) {
++		fdt_for_each_subnode(sub, blob, timings) {
++			mode = sub;
++			break;
++		}
++	}
++	if (mode < 0)
++		return -1;
++
++	clk_hz = srgn_fdt_u32(blob, mode, "clock-frequency", 0);
++	hact   = srgn_fdt_u32(blob, mode, "hactive", 0);
++	vact   = srgn_fdt_u32(blob, mode, "vactive", 0);
++	hfp    = srgn_fdt_u32(blob, mode, "hfront-porch", 0);
++	hs     = srgn_fdt_u32(blob, mode, "hsync-len", 0);
++	hbp    = srgn_fdt_u32(blob, mode, "hback-porch", 0);
++	vfp    = srgn_fdt_u32(blob, mode, "vfront-porch", 0);
++	vs     = srgn_fdt_u32(blob, mode, "vsync-len", 0);
++	vbp    = srgn_fdt_u32(blob, mode, "vback-porch", 0);
++	if (!clk_hz || !hact || !vact)
++		return -1;
++
++	memset(t, 0, sizeof(*t));
++	t->pclk_hz             = clk_hz;
++	t->pclk_khz            = (clk_hz + 500) / 1000;
++	t->dt.hactive.typ      = hact;
++	t->dt.hfront_porch.typ = hfp;
++	t->dt.hsync_len.typ    = hs;
++	t->dt.hback_porch.typ  = hbp;
++	t->dt.vactive.typ      = vact;
++	t->dt.vfront_porch.typ = vfp;
++	t->dt.vsync_len.typ    = vs;
++	t->dt.vback_porch.typ  = vbp;
++	t->dt.pixelclock.typ   = clk_hz;
++	/*
++	 * U-Boot's lcdc_tcon0_mode_set() names the flags backwards: the
++	 * *_LOW flag *sets* the TCON "positive" bit.  Invert the kernel's
++	 * hsync-active/vsync-active so the io_polarity register matches
++	 * what Linux programs for the same panel mode.
++	 */
++	t->dt.flags = 0;
++	if (srgn_fdt_u32(blob, mode, "hsync-active", 1))
++		t->dt.flags |= DISPLAY_FLAGS_HSYNC_LOW;
++	else
++		t->dt.flags |= DISPLAY_FLAGS_HSYNC_HIGH;
++	if (srgn_fdt_u32(blob, mode, "vsync-active", 1))
++		t->dt.flags |= DISPLAY_FLAGS_VSYNC_LOW;
++	else
++		t->dt.flags |= DISPLAY_FLAGS_VSYNC_HIGH;
++	/* pixelclk-active=0 <=> data on falling edge <=> dclk phase 0 */
++	t->dclk_phase = srgn_fdt_u32(blob, mode, "pixelclk-active", 0) ? 2 : 0;
++	t->source = "panel display-timings";
++	return 0;
++}
++
++/* Fallback for DTBs that predate the panel-simple display-timings node. */
++static int srgn_get_timing_legacy(const void *blob, struct srgn_timing *t)
+ {
+ 	const fdt32_t *v;
+ 	int node, len;
+@@ -56,8 +150,9 @@
+ 	if (!v || len < 9 * (int)sizeof(fdt32_t))
+ 		return -1;
+ 
+-	memset(&t->dt, 0, sizeof(t->dt));
++	memset(t, 0, sizeof(*t));
+ 	t->pclk_khz            = fdt32_to_cpu(v[0]);
++	t->pclk_hz             = t->pclk_khz * 1000;
+ 	t->dt.hactive.typ      = fdt32_to_cpu(v[1]);
+ 	t->dt.hfront_porch.typ = fdt32_to_cpu(v[2]);
+ 	t->dt.hsync_len.typ    = fdt32_to_cpu(v[3]);
+@@ -66,9 +161,22 @@
+ 	t->dt.vfront_porch.typ = fdt32_to_cpu(v[6]);
+ 	t->dt.vsync_len.typ    = fdt32_to_cpu(v[7]);
+ 	t->dt.vback_porch.typ  = fdt32_to_cpu(v[8]);
+-	t->dt.pixelclock.typ   = t->pclk_khz * 1000;
++	t->dt.pixelclock.typ   = t->pclk_hz;
+ 	/* kernel modes carry no sync flags -> io_polarity stays 0 */
+ 	t->dt.flags = DISPLAY_FLAGS_HSYNC_HIGH | DISPLAY_FLAGS_VSYNC_HIGH;
++	t->dclk_phase = 0;
++	t->source = "srgn,panel-timing";
++	return 0;
++}
++
++static int srgn_get_timing(const void *blob, struct srgn_timing *t,
++			   bool *swap_b_r, bool *has_de)
++{
++	int node;
++
++	if (srgn_get_timing_panel(blob, t) &&
++	    srgn_get_timing_legacy(blob, t))
++		return -1;
+ 
+ 	node = fdt_node_offset_by_compatible(blob, -1,
+ 					     "allwinner,suniv-f1c100s-tcon");
+@@ -76,49 +184,89 @@
+ 		    fdt_getprop(blob, node, "srgn,swap-b-r", NULL);
+ 	*has_de = node >= 0 &&
+ 		  fdt_getprop(blob, node, "srgn,has-de", NULL);
++
++	printf("srgn: timing from %s: %ux%u pclk %d Hz (h %u/%u/%u/%u v %u/%u/%u/%u)\n",
++	       t->source, t->dt.hactive.typ, t->dt.vactive.typ, t->pclk_hz,
++	       t->dt.hactive.typ, t->dt.hfront_porch.typ,
++	       t->dt.hsync_len.typ, t->dt.hback_porch.typ,
++	       t->dt.vactive.typ, t->dt.vfront_porch.typ,
++	       t->dt.vsync_len.typ, t->dt.vback_porch.typ);
+ 	return 0;
+ }
+ 
+ /*
+  * clock_set_pll3() on suniv locks the PLL to a 3 MHz grid (m=8, integer
+- * mode). Search dclk div 6..127 for the grid point with the smallest
+- * pixel clock error, within the datasheet VCO range of 30..600 MHz
+- * (see kernel patch 0016). 24 MHz lands on 144/6 exact, 42.418 MHz on
+- * 297/7 (+0.025%, same as the kernel's fractional 297 MHz).
++ * mode).  Match the kernel dot clock exactly: sun4i_dclk_round_rate()
++ * searches divisors 4..127 (sun4i-a10 quirks), rounds the parent to the
++ * PLL grid and keeps the (parent, div) pair with the smallest error.
++ * That is what the panel gets once Linux takes over, so the splash runs
++ * at the same frame rate and does not drift against the DSI side.
+  */
+ static unsigned long srgn_pll3_khz;
+ 
+-static int srgn_pll_setup(int pclk_khz)
++static int srgn_pll_setup(const struct srgn_timing *t)
+ {
+ 	struct sunxi_ccm_reg * const ccm =
+ 		(struct sunxi_ccm_reg *)SUNXI_CCM_BASE;
+-	unsigned long best_err = ~0UL;
+-	int div, best_div = 0, timeout;
+-	unsigned long pll, got, err, best_pll = 0;
+-
+-	for (div = 6; div <= 127; div++) {
+-		pll = ((unsigned long)pclk_khz * div + 1500) / 3000 * 3000;
+-		if (pll < 30000 || pll > 600000)
+-			continue;
+-		got = pll / div;
+-		err = got > (unsigned long)pclk_khz ?
+-			got - pclk_khz : pclk_khz - got;
+-		if (err < best_err) {
+-			best_err = err;
+-			best_div = div;
+-			best_pll = pll;
++	u64 pclk = (u64)t->pclk_hz;
++	u64 best_err = ~(u64)0, pll = 0, best_pll = 0;
++	int div, m, n, best_div = 0, best_m = 0, best_n = 0, timeout;
++
++	/*
++	 * PLL3 has a 4-bit M (1..16) and a 7-bit N (1..127) field.  The old
++	 * "3 MHz grid at M=8" search could pick N=178 for 534 MHz, which the
++	 * register silently truncates to N=49: PLL3 ends up at 150 MHz and
++	 * the splash scans at 21.4 MHz (16.8 Hz) until the kernel modeset.
++	 * Search the real (M, N) space instead.
++	 */
++	for (div = 4; div <= 127; div++) {
++		u64 target = pclk * (u64)div;
++
++		for (m = 1; m <= 16; m++) {
++			u64 n64 = (target * (u64)m + 12000000ULL) / 24000000ULL;
++
++			if (n64 < 1 || n64 > 127)
++				continue;
++			n = (int)n64;
++			pll = 24000000ULL * (u64)n / (u64)m;
++			if (pll < 30000000ULL || pll > 600000000ULL)
++				continue;
++			{
++				u64 got = pll / (u64)div;
++				u64 err = got > pclk ? got - pclk : pclk - got;
++
++				if (err < best_err) {
++					best_err = err;
++					best_div = div;
++					best_m = m;
++					best_n = n;
++					best_pll = pll;
++				}
++			}
+ 		}
+-		if (!err)
+-			break;
+ 	}
+ 	if (!best_div)
+ 		return -1;
+ 
+-	printf("srgn: pclk %d kHz -> pll3 %lu kHz / %d (err %lu kHz)\n",
+-	       pclk_khz, best_pll, best_div, best_err);
++	{
++		u64 htotal = (u64)t->dt.hactive.typ + t->dt.hfront_porch.typ +
++			     t->dt.hsync_len.typ + t->dt.hback_porch.typ;
++		u64 vtotal = (u64)t->dt.vactive.typ + t->dt.vfront_porch.typ +
++			     t->dt.vsync_len.typ + t->dt.vback_porch.typ;
++		u64 pclk_out = best_pll / (u64)best_div;
++		u64 refresh = pclk_out * 100ULL / (htotal * vtotal);
++
++		printf("srgn: pclk %d Hz -> pll3 %lu kHz (N=%d M=%d) / %d = %lu Hz (err %lu Hz), refresh %lu.%02lu Hz\n",
++		       t->pclk_hz, (unsigned long)(best_pll / 1000),
++		       best_n, best_m, best_div,
++		       (unsigned long)pclk_out, (unsigned long)best_err,
++		       (unsigned long)(refresh / 100), (unsigned long)(refresh % 100));
++	}
+ 
+-	clock_set_pll3(best_pll * 1000);
+-	srgn_pll3_khz = best_pll;
++	writel(CCM_PLL3_CTRL_EN | CCM_PLL3_CTRL_INTEGER_MODE |
++	       CCM_PLL3_CTRL_N(best_n) | CCM_PLL3_CTRL_M(best_m),
++	       &ccm->pll3_cfg);
++	srgn_pll3_khz = (unsigned long)(best_pll / 1000);
+ 	for (timeout = 1000; timeout; timeout--) {
+ 		if (readl(&ccm->pll3_cfg) & CCM_PLL3_CTRL_LOCK)
+ 			break;
+@@ -129,26 +277,47 @@
+ 
+ 	return best_div;
+ }
+-
+ static void srgn_de_clocks_on(void)
+ {
+ 	struct sunxi_ccm_reg * const ccm =
+ 		(struct sunxi_ccm_reg *)SUNXI_CCM_BASE;
+-	unsigned int debe_div = DIV_ROUND_UP(srgn_pll3_khz, 300000UL);
+-
+-	if (debe_div < 1)
+-		debe_div = 1;
+-	if (debe_div > 16)
+-		debe_div = 16;
++	unsigned int src_khz = 0, div = 1;
++	u32 mux = 0;
+ 
++	/*
++	 * Kernel assigned-clocks: CLK_DE_BE = 300 MHz.  The DEBE mux is
++	 * pll-video (=PLL3) or pll-periph (=PLL6).  Pick the same source
++	 * the kernel would: prefer PLL6 and divide down to 300 MHz; this
++	 * is what makes the U-Boot scanout as stable as the kernel's.
++	 */
+ 	setbits_le32(&ccm->ahb_reset1_cfg, BIT(AHB_RESET_OFFSET_DE_BE0) |
+ 					   BIT(AHB_RESET_OFFSET_LCD0));
+ 	setbits_le32(&ccm->ahb_gate1, BIT(AHB_GATE_OFFSET_DE_BE0) |
+ 				      BIT(AHB_GATE_OFFSET_LCD0));
+ 	setbits_le32(&ccm->dram_clk_gate, BIT(CCM_DRAM_GATE_OFFSET_DE_BE0));
+-	printf("srgn: DEBE pll3 %lu kHz / %u = %lu kHz\n",
+-	       srgn_pll3_khz, debe_div, srgn_pll3_khz / debe_div);
+-	writel(CCM_DE_CTRL_GATE | CCM_DE_CTRL_PLL3 | CCM_DE_CTRL_M(debe_div),
++
++	{
++		unsigned int pll6_hz = clock_get_pll6();
++		if (pll6_hz >= 100000000U) {
++			src_khz = pll6_hz / 1000;
++			mux = CCM_DE_CTRL_PLL6_2X;  /* mux value 2 = pll-periph */
++			div = (src_khz + 150000U) / 300000U;
++		}
++	}
++	if (!src_khz) {
++		src_khz = (unsigned int)srgn_pll3_khz;
++		mux = CCM_DE_CTRL_PLL3;
++		div = (src_khz + 150000U) / 300000U;
++	}
++	if (div < 1)
++		div = 1;
++	if (div > 16)
++		div = 16;
++
++	printf("srgn: DEBE %s %u kHz / %u = %u kHz\n",
++	       mux == CCM_DE_CTRL_PLL6_2X ? "pll6" : "pll3",
++	       src_khz, div, src_khz / div);
++	writel(CCM_DE_CTRL_GATE | mux | CCM_DE_CTRL_M(div),
+ 	       &ccm->be0_clk_cfg);
+ 	writel(CCM_LCD_CH0_CTRL_GATE | CCM_LCD_CH0_CTRL_PLL3,
+ 	       &ccm->lcd0_ch0_clk_cfg);
+@@ -166,11 +335,24 @@
+ 		writel(0, SUNXI_DE_BE0_BASE + i);
+ 
+ 	setbits_le32(&de_be->mode, SUNXI_DE_BE_MODE_ENABLE);
++	/*
++	 * Same DRAM port arbitration as /etc/init.d/S00dramqos: DEBE gets
++	 * QoS=3 and ACS=15 so the kernel load/decompress burst cannot starve
++	 * the scanout (that is what makes the U-Boot logo flicker).
++	 */
++	writel(0x3000F000, (void *)(0x01c01000 + 0x118)); /* DEBE */
++	writel(0x30000000, (void *)(0x01c01000 + 0x11c)); /* DEFE */
++	writel(0x30000000, (void *)(0x01c01000 + 0x120)); /* VE   */
++
++	/* kernel: disable register autoload, then program and commit once */
++	writel(SRGN_DEBE_REGBUFFCTL_AUTOLOAD_DIS, &de_be->reg_ctrl);
+ 
+ 	writel(SUNXI_DE_BE_HEIGHT(yres) | SUNXI_DE_BE_WIDTH(xres),
+ 	       &de_be->disp_size);
+ 	writel(SUNXI_DE_BE_HEIGHT(yres) | SUNXI_DE_BE_WIDTH(xres),
+ 	       &de_be->layer0_size);
++	writel(0, &de_be->layer0_pos);
++	writel(0, &de_be->layer0_attr0_ctrl);
+ 	/*
+ 	 * 倒装面板(srgn,scanout-yflip):地址指最后一行,行宽写补码负值,
+ 	 * 行地址累加器 32 位回绕,与内核 sun4i_backend 同一机制。
+@@ -193,7 +375,8 @@
+ 	struct sunxi_de_be_reg * const de_be =
+ 		(struct sunxi_de_be_reg *)SUNXI_DE_BE0_BASE;
+ 
+-	setbits_le32(&de_be->reg_ctrl, SUNXI_DE_BE_REG_CTRL_LOAD_REGS);
++	writel(SRGN_DEBE_REGBUFFCTL_AUTOLOAD_DIS |
++	       SUNXI_DE_BE_REG_CTRL_LOAD_REGS, &de_be->reg_ctrl);
+ 	setbits_le32(&de_be->mode, SUNXI_DE_BE_MODE_START);
+ }
+ 
+@@ -247,7 +430,8 @@
+  * All best-effort: on any failure the kernel just blanks at bind like
+  * before.
+  */
+-static void srgn_mark_handover(void *blob, unsigned long fb, u32 size)
++static void srgn_mark_handover(void *blob, unsigned long fb, u32 size,
++			       u32 dclk_hz)
+ {
+ 	static const char * const live_compats[] = {
+ 		"allwinner,suniv-f1c100s-tcon",
+@@ -297,17 +481,25 @@
+ 		}
+ 
+ 		/*
+-		 * The base DT assigns CLK_TCON to 297 MHz.  Linux applies that
+-		 * assignment before the TCON driver's probe, which changes the
+-		 * live dot clock from pll3 / 6 (24 MHz) to 49.5 MHz.  Preserve
+-		 * the exact pll3 rate selected above for this panel.
++		 * The base DT assigns fixed rates to CLK_TCON and CLK_DE_BE.
++		 * Applying them after U-Boot has already programmed the live
++		 * pipeline reconfigures the shared PLL3: the TCON ends up on
++		 * 150 MHz and dclk/7 = 21.4 MHz (16.8 Hz), so the preserved
++		 * splash visibly flickers until userspace sets a mode.
++		 * Drop both assignments on the live path and keep the clocks
++		 * exactly as the splash programmed them.
+ 		 */
+-		if (!i &&
+-		    fdt_setprop_u32(blob, live, "assigned-clock-rates",
+-				    clock_get_pll3())) {
+-			printf("srgn: warn: cannot preserve live TCON clock\n");
+-			goto rollback;
+-		}
++		if (fdt_delprop(blob, live, "assigned-clock-rates") &&
++		    fdt_getprop(blob, live, "assigned-clock-rates", NULL))
++			printf("srgn: warn: cannot drop assigned-clock-rates\n");
++		if (fdt_delprop(blob, live, "assigned-clocks") &&
++		    fdt_getprop(blob, live, "assigned-clocks", NULL))
++			printf("srgn: warn: cannot drop assigned-clocks\n");
++
++		/* The TCON driver re-applies this rate as soon as it binds. */
++		if (!i && fdt_setprop_u32(blob, live, "srgn,live-dclk-hz",
++					  dclk_hz))
++			printf("srgn: warn: cannot publish live dclk\n");
+ 	}
+ 
+ 	if (env_set("splash_active", "1"))
+@@ -353,10 +545,10 @@
+ 		return 0;
+ 	}
+ 
+-	div = srgn_pll_setup(t.pclk_khz);
++	div = srgn_pll_setup(&t);
+ 	if (div < 0) {
+-		printf("srgn: no usable pll3 setting for %d kHz\n",
+-		       t.pclk_khz);
++		printf("srgn: no usable pll3 setting for %d Hz\n",
++		       t.pclk_hz);
+ 		return CMD_RET_FAILURE;
+ 	}
+ 
+@@ -376,7 +568,7 @@
+ 	srgn_lcd_pinmux(has_de);
+ 
+ 	lcdc_init(lcdc);
+-	lcdc_tcon0_mode_set(lcdc, &t.dt, div, false, 16, 0);
++	lcdc_tcon0_mode_set(lcdc, &t.dt, div, false, 16, t.dclk_phase);
+ 	if (swap_b_r)
+ 		setbits_le32(&lcdc->tcon0_ctrl, SRGN_TCON0_CTL_SWAP);
+ 
+@@ -385,7 +577,8 @@
+ 	srgn_backlight_on();
+ 
+ 	srgn_mark_handover((void *)dtbaddr, fbaddr,
+-			   t.dt.hactive.typ * t.dt.vactive.typ * 2);
++			   t.dt.hactive.typ * t.dt.vactive.typ * 2,
++			   (u32)t.pclk_hz);
+ 
+ 	printf("srgn: splash up, %ux%u @ 0x%08lx\n",
+ 	       t.dt.hactive.typ, t.dt.vactive.typ, fbaddr);

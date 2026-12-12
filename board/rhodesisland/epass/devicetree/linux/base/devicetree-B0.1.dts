@@ -1,0 +1,104 @@
+// SPDX-License-Identifier: (GPL-2.0+ OR X11)
+/dts-v1/;
+#include "epass.dtsi"
+
+/ {
+	model = "ArkEPass B0.1";
+
+	wifi_pwrseq: wifi-pwrseq {
+		compatible = "mmc-pwrseq-simple";
+		reset-gpios = <&pio 4 2 GPIO_ACTIVE_LOW>; /* PE2: XR819 RSTN */
+		post-power-on-delay-ms = <50>;
+	};
+};
+
+&st7701initseq {
+	sda-gpios = <&pio 4 8 GPIO_ACTIVE_HIGH>; /* PE8: SSD2828 SDI */
+	sdo-gpios = <&pio 4 10 GPIO_ACTIVE_HIGH>; /* PE10: SSD2828 SDO */
+	scl-gpios = <&pio 4 9 GPIO_ACTIVE_HIGH>; /* PE9: SSD2828 SCK */
+	cs-gpios = <&pio 4 7 GPIO_ACTIVE_HIGH>; /* PE7: SSD2828 CSX */
+	rst-gpios = <&pio 0 2 GPIO_ACTIVE_HIGH>; /* PA2/TPX2: SSD2828 RESET */
+};
+
+/* Battery sense on GPADC1 (PA1) instead of PA0. */
+&vbat_sense {
+	io-channels = <&rtp 1>;	/* PA1 = aux ADC chan1 */
+};
+
+&rtp {
+	pinctrl-0 = <&rtp_pins_01>;
+};
+
+/* Same resistor ladder as v0.6. */
+&lradc {
+	button-num-0 {
+		label = "Number_0";
+		linux,code = <KEY_0>;
+		channel = <0>;
+		voltage = <0>;
+	};
+
+	button-num-1 {
+		label = "Number_1";
+		linux,code = <KEY_1>;
+		channel = <0>;
+		voltage = <1396826>;
+	};
+
+	button-num-2 {
+		label = "Number_2";
+		linux,code = <KEY_2>;
+		channel = <0>;
+		voltage = <1111111>;
+	};
+
+	button-num-3 {
+		label = "Number_3";
+		linux,code = <KEY_3>;
+		channel = <0>;
+		voltage = <825396>;
+	};
+
+	button-num-4 {
+		label = "Number_4";
+		linux,code = <KEY_4>;
+		channel = <0>;
+		voltage = <444444>;
+	};
+};
+
+&panel {
+	compatible = "rhodesisland,lcd10";
+};
+
+&tcon0 {
+	pinctrl-names = "default";
+	pinctrl-0 = <&lcd_rgb565_pins>;
+	status = "okay";
+};
+
+/* PE7-PE10 are GPIO-controlled by U-Boot and are not exposed as spidev. */
+&spi1 {
+	status = "disabled";
+};
+
+/* XR819 SDIO WiFi (TF slot removed; PF0-PF5 repurposed) */
+&mmc0 {
+	vmmc-supply = <&reg_vcc3v3>;
+	vqmmc-supply = <&reg_vcc3v3>;
+	mmc-pwrseq = <&wifi_pwrseq>;
+	bus-width = <4>;
+	non-removable;
+	max-frequency = <50000000>;
+	status = "okay";
+
+	xr819: wifi@1 {
+		reg = <1>;
+		compatible = "xradio,xr819";
+		interrupt-parent = <&pio>;
+		interrupts = <4 3 IRQ_TYPE_EDGE_RISING>; /* PE3: WIRQ */
+		interrupt-names = "host-wake";
+		/* Locally administered placeholder; replace with a board-unique MAC. */
+		local-mac-address = [02 00 00 00 00 01];
+	};
+};

@@ -1,5 +1,8 @@
 # ePass NAND storage layout
 
+> 完整的 B0.1 基础 SDK 手册（构建、刷机、显示、USB、WiFi、故障排查）见仓库根目录
+> [B0.1_SDK_MANUAL.md](../../../B0.1_SDK_MANUAL.md)。
+
 ```
 0x0000000 ~ 0x00E0000 U-Boot SPL + U-boot
 0x00E0000 ~ 0x0100000 boot environment (1 eraseblock, 0x20000-aligned)

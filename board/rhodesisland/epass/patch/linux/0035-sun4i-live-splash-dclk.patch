@@ -1,0 +1,36 @@
+--- a/drivers/gpu/drm/sun4i/sun4i_tcon.c
++++ b/drivers/gpu/drm/sun4i/sun4i_tcon.c
+@@ -1253,7 +1253,32 @@
+ 	}
+ 
+ 	if (live_scanout) {
+-		u32 basic0, basic1, basic2, ctl, dclk;
++		u32 basic0, basic1, basic2, ctl, dclk, live_dclk_hz;
++
++		/*
++		 * U-Boot publishes the pixel clock it programmed.  Binding the
++		 * TCON re-parents CLK_TCON and drops the live dot clock to
++		 * 21.4 MHz (16.8 Hz) until the first DRM modeset, which makes
++		 * the preserved splash visibly flicker.  Restore the live rate
++		 * right away so the splash keeps scanning at the panel rate.
++		 */
++		{
++			int prc = of_property_read_u32(dev->of_node,
++						       "srgn,live-dclk-hz",
++						       &live_dclk_hz);
++			if (!prc && live_dclk_hz) {
++				int src = clk_set_rate(tcon->dclk,
++						       live_dclk_hz);
++				dev_info(dev,
++					 "live dclk prop=%u set_rc=%d now=%lu\n",
++					 live_dclk_hz, src,
++					 clk_get_rate(tcon->dclk));
++			} else {
++				dev_info(dev,
++					 "live dclk prop read rc=%d value=%u\n",
++					 prc, live_dclk_hz);
++			}
++		}
+ 
+ 		regmap_read(tcon->regs, SUN4I_TCON0_CTL_REG, &ctl);
+ 		regmap_read(tcon->regs, SUN4I_TCON0_DCLK_REG, &dclk);

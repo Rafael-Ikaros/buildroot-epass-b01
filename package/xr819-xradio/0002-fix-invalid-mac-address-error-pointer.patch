@@ -1,0 +1,15 @@
+The 5.4 kernel may return an ERR_PTR from of_get_mac_address() when the
+device-tree node has no local-mac-address. Treat it like a missing MAC
+address before passing the result to memcpy().
+
+--- a/main.c
++++ b/main.c
+@@ -516,7 +516,7 @@
+ 	if (hw_priv->pdev->of_node) {
+ 		addr = of_get_mac_address(hw_priv->pdev->of_node);
+ 	}
+-	if (!addr) {
++	if (IS_ERR_OR_NULL(addr)) {
+ 		dev_warn(hw_priv->pdev, "no mac address provided, using random\n");
+ 		eth_random_addr(randomaddr);
+ 		addr = randomaddr;

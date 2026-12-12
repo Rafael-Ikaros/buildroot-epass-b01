@@ -1,0 +1,205 @@
+diff --git a/board/sunxi/srgn_st7701.c b/board/sunxi/srgn_st7701.c
+index 0991191..adc8869 100644
+--- a/board/sunxi/srgn_st7701.c
++++ b/board/sunxi/srgn_st7701.c
+@@ -42,7 +42,7 @@ struct srgn_panel {
+ };
+ 
+ struct srgn_ssd2828 {
+-	struct srgn_gpio sda, scl, cs, rst;
++	struct srgn_gpio sda, sdo, scl, cs, rst;
+ 	u32 pixelclock_khz;
+ 	u32 xres;
+ 	u32 hfp;
+@@ -128,6 +128,37 @@ static int srgn_gpio_get(const void *blob, int node, const char *prop,
+ 	return 0;
+ }
+ 
++static int srgn_gpio_get_input(const void *blob, int node, const char *prop,
++			       struct srgn_gpio *g)
++{
++	const fdt32_t *cells;
++	int len;
++	u32 bank;
++
++	g->valid = false;
++	cells = fdt_getprop(blob, node, prop, &len);
++	if (!cells || len < 4 * (int)sizeof(fdt32_t))
++		return -1;
++
++	bank = fdt32_to_cpu(cells[1]);
++	g->pio = BANK_TO_GPIO(bank);
++	g->num = fdt32_to_cpu(cells[2]);
++	g->active_low = fdt32_to_cpu(cells[3]) & 1;
++	g->valid = true;
++	sunxi_gpio_set_cfgpin(bank * 32 + g->num, SUNXI_GPIO_INPUT);
++	return 0;
++}
++
++static int srgn_gpio_get_value(struct srgn_gpio *g)
++{
++	int val;
++
++	if (!g->valid)
++		return 0;
++	val = !!(readl(&g->pio->dat) & (1U << g->num));
++	return g->active_low ? !val : val;
++}
++
+ static void srgn_write_9bit(struct srgn_panel *p, int dc, u8 value)
+ {
+ 	int i;
+@@ -180,6 +211,116 @@ static void srgn_ssd2828_write_reg(struct srgn_ssd2828 *b, u8 reg, u16 val)
+ 	srgn_ssd2828_spi_cs(b, 1);
+ }
+ 
++static void srgn_ssd2828_send_bits24(struct srgn_ssd2828 *b, u32 val,
++				     int count)
++{
++	int bit;
++
++	for (bit = count - 1; bit >= 0; bit--) {
++		srgn_gpio_set(&b->scl, 0);
++		srgn_gpio_set(&b->sda, !!(val & (1U << bit)));
++		udelay(1);
++		srgn_gpio_set(&b->scl, 1);
++		udelay(1);
++	}
++}
++
++static void srgn_ssd2828_write_reg24(struct srgn_ssd2828 *b, u8 reg,
++				     u16 val)
++{
++	srgn_ssd2828_spi_cs(b, 0);
++	srgn_ssd2828_send_bits24(b, 0x700000 | reg, 24);
++	srgn_ssd2828_spi_cs(b, 1);
++	srgn_ssd2828_spi_cs(b, 0);
++	srgn_ssd2828_send_bits24(b, 0x720000 | val, 24);
++	srgn_ssd2828_spi_cs(b, 1);
++}
++
++static void srgn_ssd2828_write_data24(struct srgn_ssd2828 *b, u16 val)
++{
++	srgn_ssd2828_spi_cs(b, 0);
++	srgn_ssd2828_send_bits24(b, 0x720000 | val, 24);
++	srgn_ssd2828_spi_cs(b, 1);
++}
++
++static u16 srgn_ssd2828_read_reg24(struct srgn_ssd2828 *b, u8 reg)
++{
++	u16 val = 0;
++	int bit;
++
++	srgn_ssd2828_spi_cs(b, 0);
++	srgn_ssd2828_send_bits24(b, 0x700000 | reg, 24);
++	srgn_ssd2828_spi_cs(b, 1);
++	srgn_ssd2828_spi_cs(b, 0);
++	srgn_ssd2828_send_bits24(b, 0x73, 8);
++	for (bit = 0; bit < 16; bit++) {
++		srgn_gpio_set(&b->scl, 0);
++		udelay(1);
++		srgn_gpio_set(&b->scl, 1);
++		udelay(1);
++		val = (val << 1) | srgn_gpio_get_value(&b->sdo);
++	}
++	srgn_ssd2828_spi_cs(b, 1);
++	return val;
++}
++
++static int srgn_ssd2828_init_b01(struct srgn_ssd2828 *b)
++{
++	u16 id;
++
++	srgn_gpio_set(&b->cs, 1);
++	srgn_gpio_set(&b->scl, 1);
++	srgn_gpio_set(&b->sda, 1);
++	srgn_gpio_set(&b->rst, 0);
++	mdelay(10);
++	srgn_gpio_set(&b->rst, 1);
++	mdelay(10);
++
++	id = srgn_ssd2828_read_reg24(b, 0xB0);
++	printf("srgn: SSD2828 ID 0x%04x\n", id);
++	if (id != 0x2828)
++		printf("srgn: warning: expected SSD2828 ID 0x2828\n");
++
++	srgn_ssd2828_write_reg24(b, 0xB1, 0x0614);
++	srgn_ssd2828_write_reg24(b, 0xB2, 0x1646);
++	srgn_ssd2828_write_reg24(b, 0xB3, 0x1046);
++	srgn_ssd2828_write_reg24(b, 0xB4, 800);
++	srgn_ssd2828_write_reg24(b, 0xB5, 1280);
++	srgn_ssd2828_write_reg24(b, 0xB6, 0xA009);
++	srgn_ssd2828_write_reg24(b, 0xDB, 0x0098);
++	srgn_ssd2828_write_reg24(b, 0xDE, 0x0003);
++	srgn_ssd2828_write_reg24(b, 0xB7, 0x0302);
++	srgn_ssd2828_write_reg24(b, 0xBA, 0xC45E);
++	srgn_ssd2828_write_reg24(b, 0xB8, 0x0000);
++	srgn_ssd2828_write_reg24(b, 0xBB, 0x0007);
++	srgn_ssd2828_write_reg24(b, 0xB9, 0x0001);
++	mdelay(150);
++
++	srgn_ssd2828_write_reg24(b, 0xB7, 0x0302);
++	srgn_ssd2828_write_reg24(b, 0xBC, 0x0001);
++	srgn_ssd2828_write_reg24(b, 0xBF, 0x0011);
++	mdelay(150);
++	srgn_ssd2828_write_reg24(b, 0xBC, 0x0001);
++	srgn_ssd2828_write_reg24(b, 0xBF, 0x0029);
++	mdelay(200);
++
++	srgn_ssd2828_write_reg24(b, 0xB7, 0x0702);
++	srgn_ssd2828_write_reg24(b, 0xC0, 0x0000);
++	srgn_ssd2828_write_reg24(b, 0xBC, 0x0004);
++	srgn_ssd2828_write_reg24(b, 0xBF, 0x98FF);
++	srgn_ssd2828_write_data24(b, 0x0181);
++	srgn_ssd2828_write_reg24(b, 0xB7, 0x0302);
++	srgn_ssd2828_write_reg24(b, 0xC0, 0x0000);
++	srgn_ssd2828_write_reg24(b, 0xBC, 0x0002);
++	srgn_ssd2828_write_reg24(b, 0xBF, 0x0A22);
++	mdelay(10);
++
++	/* Enable RGB-to-DSI video. EE=0x0600 would select BIST instead. */
++	srgn_ssd2828_write_reg24(b, 0xB7, 0x024B);
++	printf("srgn: B0.1 SSD2828 24-bit init done\n");
++	return 0;
++}
++
+ static u16 srgn_ssd2828_construct_pll_config(u32 desired_pll_freq_kbps,
+ 					     u32 reference_freq_khz)
+ {
+@@ -490,7 +631,7 @@ static int do_srgn_st7701init(struct cmd_tbl *cmdtp, int flag, int argc,
+ 	unsigned long addr;
+ 	void *blob;
+ 	int node, len;
+-	bool bridge_mode;
++	bool bridge_mode, mode_24bit;
+ 
+ 	if (argc > 1)
+ 		addr = simple_strtoul(argv[1], NULL, 16);
+@@ -515,6 +656,19 @@ static int do_srgn_st7701init(struct cmd_tbl *cmdtp, int flag, int argc,
+ 	}
+ 
+ 	bridge_mode = fdt_get_property(blob, node, "srgn,mipi-bridge-mode", NULL);
++	mode_24bit = fdt_get_property(blob, node, "srgn,ssd2828-24bit", NULL);
++
++	if (mode_24bit) {
++		if (srgn_gpio_get(blob, node, "sda-gpios", &b.sda, 1) ||
++		    srgn_gpio_get_input(blob, node, "sdo-gpios", &b.sdo) ||
++		    srgn_gpio_get(blob, node, "scl-gpios", &b.scl, 1) ||
++		    srgn_gpio_get(blob, node, "cs-gpios", &b.cs, 1) ||
++		    srgn_gpio_get(blob, node, "rst-gpios", &b.rst, 1))
++			return CMD_RET_FAILURE;
++		if (srgn_ssd2828_init_b01(&b))
++			return CMD_RET_FAILURE;
++		goto done;
++	}
+ 
+ 	seq = fdt_getprop(blob, node, "init-sequence", &len);
+ 	if (!seq || len < (int)sizeof(fdt32_t)) {
+@@ -547,6 +701,7 @@ static int do_srgn_st7701init(struct cmd_tbl *cmdtp, int flag, int argc,
+ 		}
+ 	}
+ 
++done:
+ 	/* done in u-boot: keep the kernel driver from re-running it */
+ 	if (fdt_setprop_string(blob, node, "status", "disabled"))
+ 		printf("srgn: warning: could not disable node in fdt\n");

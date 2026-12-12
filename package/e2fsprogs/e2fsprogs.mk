@@ -11,6 +11,10 @@ E2FSPROGS_LICENSE = GPL-2.0, MIT-like with advertising clause (libss and libet)
 E2FSPROGS_LICENSE_FILES = NOTICE lib/ss/mit-sipb-copyright.h lib/et/internal.h
 E2FSPROGS_INSTALL_STAGING = YES
 
+# 强制指定使用 mkdir -p，修复多线程/子目录安装时的路径缺失 Bug
+E2FSPROGS_CONF_ENV += MKDIR_P="mkdir -p" ac_cv_path_mkdir="mkdir -p"
+HOST_E2FSPROGS_CONF_ENV += MKDIR_P="mkdir -p" ac_cv_path_mkdir="mkdir -p"
+
 # Use libblkid and libuuid from util-linux for host and target packages.
 # This prevents overriding them with e2fsprogs' ones, which may cause
 # problems for other packages.

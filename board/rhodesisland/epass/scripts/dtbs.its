@@ -45,6 +45,13 @@
             arch = "arm";
             compression = "none";
         };
+        fdt-base-B0.1 {
+            description = "base_B0.1";
+            data = /incbin/("./dt/base/devicetree-B0.1.dtb");
+            type = "flat_dt";
+            arch = "arm";
+            compression = "none";
+        };
 
         /* screens */
         fdt-screen-hsd {
@@ -78,6 +85,13 @@
         fdt-screen-boe_035 {
             description = "BOE 3.5 screen overlay";
             data = /incbin/("./dt/screen/boe_035.dtbo");
+            type = "flat_dt";
+            arch = "arm";
+            compression = "none";
+        };
+        fdt-screen-LCD10 {
+            description = "LCD10 800x1280 screen overlay for B0.1";
+            data = /incbin/("./dt/screen/lcd10.dtbo");
             type = "flat_dt";
             arch = "arm";
             compression = "none";
@@ -187,6 +201,13 @@
         logo-boe_035 {
             description = "splash logo 720x1280 RGB565";
             data = /incbin/("./logo-hsd_nv3052.rgb565.gz");
+            type = "firmware";
+            arch = "arm";
+            compression = "gzip";
+        };
+        logo-LCD10 {
+            description = "splash logo 800x1280 RGB565 for B0.1";
+            data = /incbin/("./logo-LCD10.rgb565.gz");
             type = "firmware";
             arch = "arm";
             compression = "gzip";

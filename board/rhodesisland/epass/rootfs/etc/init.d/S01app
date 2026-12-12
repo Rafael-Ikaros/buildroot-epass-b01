@@ -1,62 +1,24 @@
 #!/bin/sh
 #
-# epass app supervisor
+# Bambu 面板主程序监护
 #
-# app exit code protocol:
-#   0 - clean exit, stop supervising
-#   1 - remount SD card, restart app
-#   2 - run staged /tmp/appstart (self update), restart app
-#   3 - power off
-#   4 - launch system_maintenance (SD format UI), then remount + restart app
-#   5 - mount boot partition + srgn_config, restart app
-#   * - crash (incl. 128+N killed by signal), auto restart
+# 默认启动 /usr/bin/bambu_panel（Bambu 监控屏）。
+# 如果它不存在（例如只刷了旧 rootfs），回退到 /root/app_720，避免变砖。
+#
+# 退出码约定：
+#   0 = 正常退出，停止监护
+#   3 = 关机
+#   其它 = 异常退出，2 秒后重启
 
-APP_DIR=/root
-PIDFILE=/var/run/epass_app.pid
-SYSTEM_MAINTENANCE=/app/system_maintenance/system_maintenance
-QUICK_START=/app/quick_start/quick_start
-QUICK_START_DONE=/etc/.quick_start_done
+APP=/usr/bin/bambu_panel
+FALLBACK=/root/app_720
+PIDFILE=/var/run/bambu_panel.pid
 
 log() {
-    echo "epass_app: $*" > /dev/kmsg
+    echo "bambu_panel_supervisor: $*" > /dev/kmsg
 }
 
-# 不能读 /sys/class/drm/card0-*/modes:FBDEV_EMULATION 关了,app 自己
-# 打开 DRM 之前没人 probe connector,modes 恒为空
-panel_mode() {
-    tr '\0' '\n' < /proc/device-tree/panel/compatible 2>/dev/null | head -n 1
-}
-
-pick_app() {
-    case "$(panel_mode)" in
-        lattland,hsd-nv3052) echo "$APP_DIR/app_720" ;;
-        sargon,papyrus)      echo "$APP_DIR/app_720" ;;
-        *)                   echo "$APP_DIR/app_360" ;;
-    esac
-}
-
-# 挂载逻辑收进 /usr/sbin/sdmount(与 mdev 热插拔共用, flock 串行化);
-# app 自己按 /proc/mounts 判断 /sd 是否可用，不再传参
-remount_sd() {
-    /usr/sbin/sdmount remount > /dev/null 2>&1
-}
-
-supervise() {
-    cd "$APP_DIR" || exit 1
-
-    APP=$(pick_app)
-    log "panel mode '$(panel_mode)', using $APP"
-
-    if [ ! -f "$APP" ]; then
-        log "$APP missing, switching to MTP"
-        usbaioctl select mtp || usbctl mtp
-        exit 1
-    fi
-
-    remount_sd
-
-    # 收掉 U-Boot splash：DRM 可能仍在异步 probe，最多等 5 秒再启动应用。
-    # release 会先停 DEBE layer，等待扫描排空，再把保留显存还给 buddy。
+release_splash() {
     if ls /proc/device-tree/reserved-memory/splash-fb@*/compatible > /dev/null 2>&1; then
         splash_wait=0
         while [ ! -w /sys/kernel/srgn_splash/release ] && [ "$splash_wait" -lt 100 ]; do
@@ -69,59 +31,41 @@ supervise() {
             log "splash handover release interface timed out"
         fi
     fi
+}
 
-    # 首次开机：SD 已挂载、splash 已释放，再跑 quick_start，之后才进主 app
-    if [ ! -f "$QUICK_START_DONE" ]; then
-        if [ -x "$QUICK_START" ]; then
-            log "first boot: starting $QUICK_START"
-            "$QUICK_START"
-            log "quick_start finished (exit $?)"
-        else
-            log "first boot: $QUICK_START missing, skip"
-        fi
-        touch "$QUICK_START_DONE"
-    fi
+supervise() {
+    cd /root || exit 1
+    release_splash
+    killall quick_start 2> /dev/null
 
     while true; do
-        # 不能无条件 chmod: overlayfs 上对 lower 文件 setattr 会整文件
-        # copy-up 进 upper, 之后刷 lower 就更新不到这个 app 了
-        [ -x "$APP" ] || chmod +x "$APP" 2> /dev/null
-        log "starting $APP"
-        "$APP" > /dev/null 2>&1
+        target="$APP"
+        if [ ! -x "$target" ]; then
+            target="$FALLBACK"
+            log "$APP 不存在，回退到 $FALLBACK"
+        fi
+        if [ ! -x "$target" ]; then
+            log "找不到可启动的主程序，5 秒后重试"
+            sleep 5
+            continue
+        fi
+
+        log "starting $target"
+        # UI 降优先级，把 CPU 让给 xradio_bh / 网络软中断
+        nice -n 19 "$target" > /dev/null 2>&1
         ret=$?
         case "$ret" in
             0)
-                log "clean exit"
+                log "主程序正常退出"
                 break
                 ;;
-            1)
-                remount_sd
-                ;;
-            2)
-                log "running /tmp/appstart"
-                chmod +x /tmp/appstart 2> /dev/null
-                /tmp/appstart
-                ;;
             3)
-                log "poweroff requested"
+                log "收到关机请求"
                 poweroff
                 break
                 ;;
-            4)
-                if [ -x "$SYSTEM_MAINTENANCE" ]; then
-                    log "starting $SYSTEM_MAINTENANCE"
-                    "$SYSTEM_MAINTENANCE"
-                else
-                    log "$SYSTEM_MAINTENANCE missing"
-                fi
-                remount_sd
-                ;;
-            5)
-                mount_boot
-                command -v srgn_config > /dev/null && srgn_config
-                ;;
             *)
-                log "app crashed (exit $ret), restarting"
+                log "主程序异常退出（$ret），2 秒后重启"
                 sleep 2
                 ;;
         esac
@@ -137,7 +81,7 @@ case "$1" in
     stop)
         [ -f "$PIDFILE" ] && kill "$(cat "$PIDFILE")" 2> /dev/null
         rm -f "$PIDFILE"
-        killall app_360 app_720 system_maintenance quick_start 2> /dev/null
+        killall bambu_panel app_360 app_720 quick_start 2> /dev/null
         ;;
     restart)
         "$0" stop

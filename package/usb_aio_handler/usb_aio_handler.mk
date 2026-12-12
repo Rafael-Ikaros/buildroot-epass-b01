@@ -6,10 +6,10 @@
 
 # 本地源码树，靠 local.mk 的 USB_AIO_HANDLER_OVERRIDE_SRCDIR 提供
 
-USB_AIO_HANDLER_VERSION = 74dc61110a1ebfef85d697af2a138f3ff9a29c46
+USB_AIO_HANDLER_VERSION = def12f8
 USB_AIO_HANDLER_SITE = https://github.com/rhodesepass/usb_aio_handler.git
 USB_AIO_HANDLER_SITE_METHOD = git
-USB_AIO_HANDLER_DEPENDENCIES =
+USB_AIO_HANDLER_DEPENDENCIES = libdrm jpeg-turbo
 
 
 USB_AIO_HANDLER_CONF_OPTS = -DBUILD_SHARED_LIBS=OFF
@@ -17,6 +17,7 @@ USB_AIO_HANDLER_CONF_OPTS = -DBUILD_SHARED_LIBS=OFF
 define USB_AIO_HANDLER_INSTALL_TARGET_CMDS
 	$(INSTALL) -D -m 0755 $(@D)/usb_aio_handler $(TARGET_DIR)/usr/sbin/usb_aio_handler
 	$(INSTALL) -D -m 0755 $(@D)/usbaioctl $(TARGET_DIR)/usr/sbin/usbaioctl
+	$(INSTALL) -D -m 0755 $(@D)/usb_display $(TARGET_DIR)/usr/sbin/usb_display
 endef
 
 $(eval $(cmake-package))

@@ -1,0 +1,52 @@
+# ============================================================
+# Bambu Lab 面板配置
+# 修改后保存，重启设备生效（每次启动自动读取）。
+#
+# 这个文件在 MTP 里的位置：
+#   系统/assets/bambulab.txt
+# 如果不存在，程序会把本模板复制成 bambulab.txt。
+# ============================================================
+
+# 模式：lan = 局域网直连；mock = 假数据（只测试界面）；cloud = 云端
+# 第一版建议用 lan；cloud 需要上位机先写入 cloud_token。
+mode=lan
+
+# ---------- Wi-Fi ----------
+# 留空 = 沿用系统当前 Wi-Fi。
+# 填写后，程序会用它重写 wpa_supplicant 配置并重新联网。
+wifi_ssid=
+wifi_password=
+
+# ---------- 局域网打印机（mode=lan） ----------
+# 打印机 IP：在打印机屏幕「设置 -> 网络」里查看
+printer_ip=
+# 打印机序列号（SN），一般以 01S/00M/030 开头
+printer_serial=
+# 打印机访问码（8 位），在打印机「设置 -> 网络 -> 访问码」里查看
+access_code=
+# 显示名称（可留空，界面会显示序列号）
+printer_name=
+# 机型：P1P / P1S / X1 / X1C / X1E / A1 / A1MINI / H2S / H2C / H2D
+printer_model=P1S
+# 是否校验证书：0 = 不校验（兼容自签名，推荐先用 0）；1 = 校验
+tls_verify=0
+# 是否显示摄像头预览（P1/A1 为 JPEG 流；X1/H 暂不支持）
+camera=1
+# 是否启用 5 个 LRADC 按键（关闭后不显示控制条、不打开按键设备）
+keys_enable=0
+# 显示方向：0/90/180/270，重启生效
+rotation=0
+# 横屏浮窗位置（观看者视角）：tr/tl/br/bl
+window_corner=tr
+
+# ---------- 云端（mode=cloud，第一版保留） ----------
+# 账号只用于显示；token 由上位机登录后写入
+cloud_account=
+cloud_token=
+# 云端选中的打印机序列号
+cloud_serial=
+
+# ---------- 通用 ----------
+language=zh
+# 日志级别：debug / info / warn / error
+log_level=info

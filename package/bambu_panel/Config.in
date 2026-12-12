@@ -1,0 +1,18 @@
+config BR2_PACKAGE_BAMBU_PANEL
+	bool "bambu_panel"
+	depends on BR2_PACKAGE_LIBDRM
+	depends on BR2_PACKAGE_LVGL
+	depends on BR2_PACKAGE_MOSQUITTO
+	depends on BR2_PACKAGE_CJSON
+	depends on BR2_PACKAGE_LIBOPENSSL
+	help
+	  Bambu Lab LAN status panel for ArkEPass B0.1.
+
+	  Reads /assets/bambulab.txt (also visible over MTP as
+	  "系统/assets"), logs Chinese messages to /assets/bambulab.log,
+	  and mirrors the current printer state to
+	  /assets/bambulab_status.txt.
+
+	  LAN mode uses the printer's MQTT/TLS broker on port 8883.
+	  Cloud mode is reserved for a later revision; a Python host tool
+	  is expected to obtain and write the token.

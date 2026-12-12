@@ -1,2 +1,2 @@
-device_rev=0.6
-screen=hsd
+device_rev=B0.1
+screen=LCD10

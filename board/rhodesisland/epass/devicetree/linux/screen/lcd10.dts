@@ -1,0 +1,61 @@
+// SPDX-License-Identifier: (GPL-2.0+ OR X11)
+/*
+ * LCD10 screen overlay for B0.1 board
+ * SSD2828 bridge chip already initialized in U-Boot stage
+ * This overlay just enables the TCON and panel nodes
+ */
+
+/dts-v1/;
+/plugin/;
+
+/ {
+	fragment@0 {
+		target = <&st7701initseq>;
+		__overlay__ {
+			status = "okay";
+			srgn,ssd2828-24bit;
+			/* pclk_khz hact hfp hslen hbp vact vfp vslen vbp */
+			srgn,panel-timing = <76262 800 70 20 70 1280 16 6 22>;
+		};
+	};
+
+	fragment@1 {
+		target = <&tcon0>;
+		__overlay__ {
+			status = "okay";
+			pinctrl-names = "default";
+			pinctrl-0 = <&lcd_rgb565_pins>;
+			srgn,has-de;
+			srgn,swap-b-r;
+		};
+	};
+
+	fragment@2 {
+		target = <&panel>;
+		__overlay__ {
+			status = "okay";
+			compatible = "rhodesisland,lcd10";
+			
+			/* 800x1280 timing parameters */
+			display-timings {
+				native-mode = <&lcd10_mode>;
+				
+				lcd10_mode: timing0 {
+					clock-frequency = <76262400>;
+					hactive = <800>;
+					vactive = <1280>;
+					hfront-porch = <70>;
+					hsync-len = <20>;
+					hback-porch = <70>;
+					vfront-porch = <16>;
+					vsync-len = <6>;
+					vback-porch = <22>;
+					hsync-active = <0>;
+					vsync-active = <0>;
+					de-active = <1>;
+					pixelclk-active = <0>;
+				};
+			};
+		};
+	};
+};

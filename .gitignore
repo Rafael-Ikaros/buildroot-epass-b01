@@ -22,3 +22,5 @@
 local.mk
 
 /.claude
+# local build/test logs
+/build.log

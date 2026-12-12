@@ -1,0 +1,45 @@
+--- a/sta.c
++++ b/sta.c
+@@ -415,6 +415,16 @@
+ 		WARN_ON(wsm_set_output_power(hw_priv, hw_priv->output_power * 10, if_id));
+ 	}
+ 
++	if ((changed & IEEE80211_CONF_CHANGE_PS) && priv) {
++		if (conf->flags & IEEE80211_CONF_PS)
++			priv->powersave_mode.pmMode = WSM_PSM_FAST_PS;
++		else
++			priv->powersave_mode.pmMode = WSM_PSM_ACTIVE;
++		if (priv->setbssparams_done &&
++		    priv->join_status == XRADIO_JOIN_STATUS_STA)
++			xradio_set_pm(priv, &priv->powersave_mode);
++	}
++
+ 	if ((changed & IEEE80211_CONF_CHANGE_CHANNEL) &&
+ 	    (hw_priv->channel != conf->chandef.chan)) {
+ 		/* Switch Channel commented for CC Mode */
+--- a/ap.c
++++ b/ap.c
+@@ -420,17 +420,18 @@
+ 				struct wsm_set_pm pm = priv->powersave_mode;
+ 				if (priv->user_power_set_true)
+ 					priv->powersave_mode.pmMode = priv->user_pm_mode;
+-				else if ((priv->power_set_true &&
+-				         ((priv->powersave_mode.pmMode == WSM_PSM_ACTIVE) ||
+-				         (priv->powersave_mode.pmMode == WSM_PSM_PS)))    ||
+-				         !priv->power_set_true)
++				else if (hw_priv->hw->conf.flags & IEEE80211_CONF_PS)
+ 					priv->powersave_mode.pmMode = WSM_PSM_FAST_PS;
++				else
++					priv->powersave_mode.pmMode = WSM_PSM_ACTIVE;
+ 
+ 				ret = xradio_set_pm (priv, &priv->powersave_mode);
+ 				if(ret)
+ 					priv->powersave_mode = pm;
+ 			} else {
+-				priv->powersave_mode.pmMode = WSM_PSM_FAST_PS;
++				priv->powersave_mode.pmMode =
++					(hw_priv->hw->conf.flags & IEEE80211_CONF_PS) ?
++					WSM_PSM_FAST_PS : WSM_PSM_ACTIVE;
+ 			}
+ 			priv->power_set_true = 0;
+ 			priv->user_power_set_true = 0;

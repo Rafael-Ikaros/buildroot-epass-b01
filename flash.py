@@ -44,6 +44,7 @@ def flash_nand(rev, screen, files, flags=0):
     env_payload = (
         f"device_rev={rev}\n"
         f"screen={screen}\n"
+        f"interface=usbhs\n"
     ).encode("utf-8") + b"\x00"
 
     make_bootinfo(env_payload, 0x01, flags)
@@ -75,6 +76,7 @@ def flash_sd(rev, screen, files, flags=0):
     env_payload = (
         f"device_rev={rev}\n"
         f"screen={screen}\n"
+        f"interface=usbhs\n"
     ).encode("utf-8") + b"\x00"
 
     make_bootinfo(env_payload, 0x02, flags & FLAG_WIPE_USERDATA)
@@ -104,24 +106,24 @@ def flash_sd(rev, screen, files, flags=0):
 
 if __name__ == "__main__":
     # flags 可选: FLAG_WIPE_USERDATA | FLAG_NAND_SCRUB, 不传就是保数据升级
-    # flash_nand(
-    #     "p0.1",
-    #     "boe_035",
-    #     {
-    #         "uboot": "output/images/u-boot-sunxi-with-nand-spl.bin",
-    #         "boot": "output/images/boot.itb",
-    #         "rootfs": "output/images/rootfs_ubi.img",
-    #     },
-    #     flags=FLAG_WIPE_USERDATA,
-    # )
-
-    flash_sd(
-        "p0.1",
-        "boe_035",
+    flash_nand(
+        "B0.1",
+        "LCD10",
         {
-            "uboot": "output/images/u-boot-sunxi-with-spl.bin",
-            "boot": "output/images/bootfs.vfat",
-            "rootfs": "output/images/rootfs.ext4",
+            "uboot": "output/images/u-boot-sunxi-with-nand-spl.bin",
+            "boot": "output/images/boot.itb",
+            "rootfs": "output/images/rootfs_ubi.img",
         },
         flags=FLAG_WIPE_USERDATA,
     )
+
+    # flash_sd(
+    #     "p0.1",
+    #     "boe_035",
+    #     {
+    #         "uboot": "output/images/u-boot-sunxi-with-spl.bin",
+    #         "boot": "output/images/bootfs.vfat",
+    #         "rootfs": "output/images/rootfs.ext4",
+    #     },
+    #     flags=FLAG_WIPE_USERDATA,
+    # )
