@@ -71,7 +71,9 @@ static struct {
     lv_obj_t *win_link_lbl;
     lv_obj_t *cam_placeholder;
     lv_obj_t *cam_lbl;
+    lv_obj_t *diag_lbl;
     lv_obj_t *win_cam_lbl;
+    lv_obj_t *win_diag_lbl;
     int ready;
 } U = { .fd = -1 };
 
@@ -649,6 +651,17 @@ static void ui_timer_cb(lv_timer_t *t)
     }
 
     const char *cam_state = bambu_camera_state_text();
+    bambu_camera_stats_t cst;
+    bambu_camera_get_stats(&cst);
+    if (U.diag_lbl)
+        lv_label_set_text_fmt(U.diag_lbl, "帧 %lu  错 %lu  重连 %lu",
+                              cst.frames, cst.decode_errors + cst.connect_errors,
+                              cst.reconnects);
+    if (U.win_diag_lbl) {
+        lv_label_set_text_fmt(U.win_diag_lbl, "帧 %lu  错 %lu",
+                              cst.frames, cst.decode_errors + cst.connect_errors);
+        U.win_dirty = 1;
+    }
     if (U.cam_placeholder) {
         if (!g_camera_expected) {
             lv_label_set_text(U.cam_placeholder, "云端状态\n摄像头未接入");
@@ -957,6 +970,12 @@ static void build_ui(void)
     lv_obj_set_style_text_color(U.cam_lbl, lv_color_hex(0x78909C), 0);
     lv_obj_align(U.cam_lbl, LV_ALIGN_BOTTOM_LEFT, 20, -18);
 
+    U.diag_lbl = lv_label_create(U.ui_root);
+    lv_label_set_text(U.diag_lbl, "帧 0  错 0  重连 0");
+    lv_obj_set_style_text_font(U.diag_lbl, g_font_small, 0);
+    lv_obj_set_style_text_color(U.diag_lbl, lv_color_hex(0x607D8B), 0);
+    lv_obj_align(U.diag_lbl, LV_ALIGN_BOTTOM_MID, 0, -18);
+
     if (g_rotation == 90 || g_rotation == 270) {
         U.win_root = lv_obj_create(U.scr);
         lv_obj_set_size(U.win_root, 360, 260);
@@ -1001,12 +1020,18 @@ static void build_ui(void)
         lv_label_set_text(U.win_cam_lbl, "相机：未启动");
         lv_obj_set_style_text_font(U.win_cam_lbl, g_font_small, 0);
         lv_obj_set_style_text_color(U.win_cam_lbl, lv_color_hex(0x90A4AE), 0);
-        lv_obj_align(U.win_cam_lbl, LV_ALIGN_TOP_LEFT, 8, 202);
+        lv_obj_align(U.win_cam_lbl, LV_ALIGN_TOP_LEFT, 8, 198);
+
+        U.win_diag_lbl = lv_label_create(U.win_root);
+        lv_label_set_text(U.win_diag_lbl, "帧 0  错 0");
+        lv_obj_set_style_text_font(U.win_diag_lbl, g_font_small, 0);
+        lv_obj_set_style_text_color(U.win_diag_lbl, lv_color_hex(0x78909C), 0);
+        lv_obj_align(U.win_diag_lbl, LV_ALIGN_TOP_LEFT, 8, 220);
 
         U.win_link_lbl = lv_label_create(U.win_root);
         lv_label_set_text(U.win_link_lbl, "离线");
         lv_obj_set_style_text_font(U.win_link_lbl, g_font_small, 0);
-        lv_obj_align(U.win_link_lbl, LV_ALIGN_TOP_RIGHT, -6, 224);
+        lv_obj_align(U.win_link_lbl, LV_ALIGN_TOP_RIGHT, -6, 220);
         U.win_dirty = 1;
     }
 
