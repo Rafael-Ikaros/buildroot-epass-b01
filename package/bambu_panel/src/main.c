@@ -6,7 +6,9 @@
 #include "status.h"
 #include "wifi.h"
 
+#include <fcntl.h>
 #include <pthread.h>
+#include <sys/file.h>
 #include <signal.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -20,8 +22,32 @@
 #define STATUS_PATH "/assets/bambulab_status.txt"
 
 static volatile int g_running = 1;
+static int g_lock_fd = -1;
 static pthread_t g_mock_thread;
 static volatile int g_mock_stop;
+
+static int acquire_single_instance(void)
+{
+    g_lock_fd = open("/tmp/bambu_panel.lock", O_CREAT | O_RDWR, 0644);
+    if (g_lock_fd < 0) return 0;
+    if (flock(g_lock_fd, LOCK_EX | LOCK_NB) != 0) {
+        close(g_lock_fd);
+        g_lock_fd = -1;
+        return -1;
+    }
+    ftruncate(g_lock_fd, 0);
+    dprintf(g_lock_fd, "%d\n", getpid());
+    return 0;
+}
+
+static void release_single_instance(void)
+{
+    if (g_lock_fd >= 0) {
+        close(g_lock_fd);
+        g_lock_fd = -1;
+        unlink("/tmp/bambu_panel.lock");
+    }
+}
 
 static void on_signal(int sig)
 {
@@ -80,6 +106,11 @@ int main(int argc, char **argv)
     int loaded = bambu_config_load(CONFIG_PATH, &cfg, err, sizeof(err));
     bambu_log_init(LOG_PATH, cfg.log_level);
     BAMBU_LOGI("Bambu 面板启动（版本 0.1，模式 %s）", bambu_mode_name(cfg.mode));
+
+    if (acquire_single_instance() != 0) {
+        BAMBU_LOGW("已有 bambu_panel 实例在运行，本实例退出，避免抢 DRM");
+        return 0;
+    }
 
     if (loaded != 0) {
         BAMBU_LOGE("%s", err);
@@ -142,5 +173,6 @@ int main(int argc, char **argv)
     bambu_status_write_file(STATUS_PATH);
     BAMBU_LOGI("Bambu 面板已退出");
     bambu_log_close();
+    release_single_instance();
     return 0;
 }

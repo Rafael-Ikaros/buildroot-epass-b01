@@ -70,6 +70,9 @@ sudo python3 flash.py
 S45app（网络初始化之后）
   → nice -n 19 /usr/bin/bambu_panel
   → 找不到时回退 /root/app_720
+
+`bambu_panel` 启动时持有 `/tmp/bambu_panel.lock` 单实例锁；重复启动会直接退出，
+避免两个进程抢 DRM。
 ```
 
 > 启动脚本从 `S01app` 改名为 `S45app`：必须在 `S12wifi` 加载驱动、`S40network`
