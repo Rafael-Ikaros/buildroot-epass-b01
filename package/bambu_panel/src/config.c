@@ -39,6 +39,7 @@ void bambu_config_defaults(bambu_config_t *cfg)
     cfg->mode = BAMBU_MODE_LAN;
     cfg->tls_verify = 0;
     cfg->camera = 1;
+    snprintf(cfg->camera_protocol, sizeof(cfg->camera_protocol), "auto");
     cfg->keys_enable = 0;
     cfg->rotation = 0;
     snprintf(cfg->window_corner, sizeof(cfg->window_corner), "tr");
@@ -121,6 +122,17 @@ int bambu_config_load(const char *path, bambu_config_t *cfg,
             cfg->tls_verify = atoi(val) ? 1 : 0;
         } else if (!strcasecmp(key, "camera")) {
             cfg->camera = atoi(val) ? 1 : 0;
+        } else if (!strcasecmp(key, "camera_protocol")) {
+            if (strcasecmp(val, "auto") && strcasecmp(val, "jpeg") &&
+                strcasecmp(val, "rtsp") && strcasecmp(val, "none")) {
+                if (err && errlen)
+                    snprintf(err, errlen, "camera_protocol 只能是 auto/jpeg/rtsp/none");
+                fclose(fp);
+                return -1;
+            }
+            copy_str(cfg->camera_protocol, sizeof(cfg->camera_protocol), val);
+        } else if (!strcasecmp(key, "rtsp_url")) {
+            copy_str(cfg->rtsp_url, sizeof(cfg->rtsp_url), val);
         } else if (!strcasecmp(key, "keys_enable") || !strcasecmp(key, "keys")) {
             cfg->keys_enable = atoi(val) ? 1 : 0;
         } else if (!strcasecmp(key, "window_corner") || !strcasecmp(key, "window_pos")) {

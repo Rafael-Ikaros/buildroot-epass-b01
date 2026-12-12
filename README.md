@@ -20,6 +20,7 @@ LAN MQTT 状态；X2D 目前只做纯云端状态（本地流后续接）。
 | [B0.1_SDK_MANUAL.md](B0.1_SDK_MANUAL.md) | 板级、启动、构建、刷机、WiFi/字体/屏幕完整手册 |
 | [B0.1_BAMBU_PANEL_PORT.md](B0.1_BAMBU_PANEL_PORT.md) | Bambu 面板移植、协议、配置、限制 |
 | [docs/bambu_decode_bench.md](docs/bambu_decode_bench.md) | JPEG 解码上限/4K/1440p 实测 |
+| [docs/x2d_local_stream_plan.md](docs/x2d_local_stream_plan.md) | X2D RTSPS:322/H.264 预研与实测顺序 |
 | [docs/screenshots/](docs/screenshots/) | 竖屏/横屏/启动图/云端回退截图 |
 | [package/bambu_panel/src/bambulab.txt.example](package/bambu_panel/src/bambulab.txt.example) | 配置模板 |
 

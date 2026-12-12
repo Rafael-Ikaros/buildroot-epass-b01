@@ -417,10 +417,15 @@ static int is_jpeg_camera_model(const char *model)
 int bambu_camera_start(const bambu_config_t *cfg)
 {
     if (!cfg || !cfg->camera) return -1;
+    if (!strcasecmp(cfg->printer_model, "X2D")) {
+        BAMBU_LOGW("X2D 本地流按 RTSPS:322/H.264 规划，当前版本未接解码；"
+                   "请先开启 Liveview，并等待 Cedrus 视频层");
+        set_state("X2D 本地 RTSPS 待接入");
+        return -1;
+    }
     if (!is_jpeg_camera_model(cfg->printer_model)) {
-        BAMBU_LOGW("机型 %s 的摄像头是 RTSP/H.264，当前版本先不做；"
-                   "P1/A1 的 JPEG 流才走这里", cfg->printer_model);
-        set_state("该机型摄像头暂不支持（需 H.264）");
+        BAMBU_LOGW("机型 %s 的摄像头不是 A1/A1mini JPEG，当前版本未接", cfg->printer_model);
+        set_state("该机型摄像头暂不支持");
         return -1;
     }
 

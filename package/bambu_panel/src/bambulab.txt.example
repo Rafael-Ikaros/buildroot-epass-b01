@@ -32,6 +32,10 @@ printer_model=P1S
 tls_verify=0
 # 是否显示摄像头预览（P1/A1 为 JPEG 流；X1/H 暂不支持）
 camera=1
+# auto/jpeg/rtsp/none；X2D 本地流用 rtsp（当前仅预留）
+camera_protocol=auto
+# X2D 本地 RTSPS，可留空
+# rtsp_url=rtsps://bblp:<access_code>@<ip>:322/streaming/live/1
 # 是否启用 5 个 LRADC 按键（关闭后不显示控制条、不打开按键设备）
 keys_enable=0
 # 显示方向：0/90/180/270，重启生效

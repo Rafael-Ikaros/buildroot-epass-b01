@@ -22,7 +22,9 @@ typedef struct {
     char printer_name[64];
     char printer_model[32];
     int tls_verify;
-    int camera;              /* 1 = 尝试 P1/A1 JPEG 摄像头预览 */
+    int camera;              /* 1 = 尝试本地摄像头预览 */
+    char camera_protocol[16]; /* auto/jpeg/rtsp/none；X2D 用 rtsp */
+    char rtsp_url[192];      /* X2D 本地 RTSPS，留空时按 IP/access_code 推导 */
     int keys_enable;         /* 1 = 启用 5 键控制条 */
     int rotation;            /* 0/90/180/270，重启生效 */
     char window_corner[8];   /* 横屏浮窗：tr/tl/br/bl（观看者视角） */
