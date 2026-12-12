@@ -168,15 +168,29 @@ static int tcp_connect(const char *ip, int timeout_sec)
 static int ssl_read_all(SSL *ssl, uint8_t *buf, size_t need)
 {
     size_t got = 0;
+    double deadline = now_ms() + 8000.0;
     while (got < need && !g_stop) {
+        if (now_ms() > deadline) return -1;
         int n = SSL_read(ssl, buf + got, (int)(need - got));
         if (n > 0) {
             got += (size_t)n;
             continue;
         }
         int e = SSL_get_error(ssl, n);
-        if (e == SSL_ERROR_WANT_READ || e == SSL_ERROR_WANT_WRITE)
+        if (e == SSL_ERROR_WANT_READ || e == SSL_ERROR_WANT_WRITE) {
+            int fd = SSL_get_fd(ssl);
+            if (fd < 0) return -1;
+            fd_set fds;
+            FD_ZERO(&fds);
+            FD_SET(fd, &fds);
+            struct timeval tv = { .tv_sec = 0, .tv_usec = 200000 };
+            int rc = select(fd + 1,
+                            e == SSL_ERROR_WANT_READ ? &fds : NULL,
+                            e == SSL_ERROR_WANT_WRITE ? &fds : NULL,
+                            NULL, &tv);
+            if (rc < 0) return -1;
             continue;
+        }
         return -1;
     }
     return got == need ? 0 : -1;
@@ -185,7 +199,9 @@ static int ssl_read_all(SSL *ssl, uint8_t *buf, size_t need)
 static int ssl_write_all(SSL *ssl, const uint8_t *buf, size_t need)
 {
     size_t put = 0;
+    double deadline = now_ms() + 8000.0;
     while (put < need) {
+        if (now_ms() > deadline) return -1;
         int n = SSL_write(ssl, buf + put, (int)(need - put));
         if (n > 0) {
             put += (size_t)n;
@@ -305,6 +321,8 @@ static void decode_jpeg(const uint8_t *jpeg, size_t len)
     unsigned long frames = g_frames;
     pthread_mutex_unlock(&g_lock);
 
+    if (frames == 1) set_state("实时画面");
+
     /* 默认 info 下每 30 帧留一条，避免逐帧刷日志把连续测试日志冲掉 */
     if ((g_frame_log_div % 30) == 1)
         BAMBU_LOGI("摄像头：累计 %lu 帧，最近 %.0f ms/帧", frames, t_end - t_start);
@@ -373,7 +391,7 @@ static void *camera_thread(void *arg)
         pthread_mutex_lock(&g_lock);
         g_connects++;
         pthread_mutex_unlock(&g_lock);
-        set_state("实时画面");
+        set_state("已连接，等待首帧…");
         BAMBU_LOGI("摄像头已连接 %s:%d，等待 JPEG 帧", g_ip, CAM_PORT);
 
         uint8_t hdr[16];

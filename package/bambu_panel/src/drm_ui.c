@@ -46,6 +46,7 @@ static struct {
     int win_ok;
     int win_dirty;
     int cam_has_frame;
+    int cam_timed_out;
     uint32_t width;
     uint32_t height;
     uint8_t *map;
@@ -662,6 +663,7 @@ static void ui_timer_cb(lv_timer_t *t)
     bambu_camera_get_stats(&cst);
     if (U.cam_has_frame && cst.last_frame_age_s > 10) {
         U.cam_has_frame = 0;
+        U.cam_timed_out = 1;
         if (U.cam_ok)
             drmModeSetPlane(U.fd, U.cam_plane, 0, 0, 0,
                             0, 0, 0, 0, 0, 0, 0, 0);
@@ -718,7 +720,7 @@ static void ui_timer_cb(lv_timer_t *t)
             if (strstr(cam_state, "失败") || strstr(cam_state, "中断")) {
                 lv_label_set_text(U.cam_placeholder, "相机连接失败\n请检查网络/打印机");
                 lv_obj_set_style_text_color(U.cam_placeholder, lv_color_hex(0xFF8A80), 0);
-            } else if (strstr(cam_state, "实时")) {
+            } else if (U.cam_timed_out) {
                 lv_label_set_text(U.cam_placeholder, "画面超时\n等待重连");
                 lv_obj_set_style_text_color(U.cam_placeholder, lv_color_hex(0xFFB300), 0);
             } else {
@@ -766,6 +768,7 @@ static void ui_timer_cb(lv_timer_t *t)
                 }
             }
             U.cam_has_frame = 1;
+            U.cam_timed_out = 0;
         }
         cam_seq = cam_new;
     }
