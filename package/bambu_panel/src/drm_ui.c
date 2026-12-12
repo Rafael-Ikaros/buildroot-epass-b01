@@ -44,6 +44,7 @@ static struct {
     uint8_t *win_map;
     int win_ok;
     int win_dirty;
+    int cam_has_frame;
     uint32_t width;
     uint32_t height;
     uint8_t *map;
@@ -352,12 +353,7 @@ static int setup_camera_plane(void)
             return -1;
     }
     U.cam_plane = overlays[0];
-    if (drmModeSetPlane(U.fd, U.cam_plane, U.crtc, U.cam_fb[0], 0,
-                        landscape ? 0 : 0, landscape ? 0 : 190,
-                        800, ch, 0, 0, 800 << 16, ch << 16) != 0) {
-        BAMBU_LOGW("drmModeSetPlane(camera) 失败");
-        return -1;
-    }
+    /* 首帧到达前不激活 camera plane，让主屏占位可见；camera_plane_push() 再上屏 */
     set_plane_zpos(U.cam_plane, 1);
     U.cam_idx = 1;
     U.cam_ok = 1;
@@ -637,26 +633,39 @@ static void ui_timer_cb(lv_timer_t *t)
         lv_label_set_text(U.win_remain_lbl, remain);
         lv_label_set_text_fmt(U.win_temp_lbl, "喷嘴 %.1f°C  热床 %.1f°C",
                               st.nozzle_c, st.bed_c);
-        lv_label_set_text(U.win_link_lbl, bambu_mqtt_link_text());
         bambu_link_kind_t wlk = bambu_mqtt_link_kind();
         lv_color_t wlc = lv_color_hex(0x78909C);
-        if (wlk == BAMBU_LINK_LAN) wlc = lv_color_hex(0x00E676);
-        else if (wlk == BAMBU_LINK_CLOUD) wlc = lv_color_hex(0x40C4FF);
-        else if (wlk == BAMBU_LINK_LAN_FAIL) wlc = lv_color_hex(0xFFB300);
+        if (st.error) {
+            lv_label_set_text(U.win_link_lbl, "配置错误");
+            wlc = lv_color_hex(0xFF5252);
+        } else {
+            lv_label_set_text(U.win_link_lbl, bambu_mqtt_link_text());
+            if (wlk == BAMBU_LINK_LAN) wlc = lv_color_hex(0x00E676);
+            else if (wlk == BAMBU_LINK_CLOUD) wlc = lv_color_hex(0x40C4FF);
+            else if (wlk == BAMBU_LINK_LAN_FAIL) wlc = lv_color_hex(0xFFB300);
+        }
         lv_obj_set_style_text_color(U.win_link_lbl, wlc, 0);
         U.win_dirty = 1;
     }
 
+    const char *cam_state = bambu_camera_state_text();
     if (U.cam_placeholder) {
         if (!g_camera_expected) {
             lv_label_set_text(U.cam_placeholder, "云端状态\n摄像头未接入");
+            lv_obj_remove_flag(U.cam_placeholder, LV_OBJ_FLAG_HIDDEN);
+        } else if (!U.cam_has_frame) {
+            if (strstr(cam_state, "失败") || strstr(cam_state, "中断")) {
+                lv_label_set_text(U.cam_placeholder, "相机连接失败\n请检查网络/打印机");
+                lv_obj_set_style_text_color(U.cam_placeholder, lv_color_hex(0xFF8A80), 0);
+            } else {
+                lv_label_set_text(U.cam_placeholder, "相机连接中…\n等待画面");
+                lv_obj_set_style_text_color(U.cam_placeholder, lv_color_hex(0x90A4AE), 0);
+            }
             lv_obj_remove_flag(U.cam_placeholder, LV_OBJ_FLAG_HIDDEN);
         } else {
             lv_obj_add_flag(U.cam_placeholder, LV_OBJ_FLAG_HIDDEN);
         }
     }
-
-    const char *cam_state = bambu_camera_state_text();
     if (U.cam_lbl) {
         lv_label_set_text_fmt(U.cam_lbl, "相机：%s", cam_state);
         lv_obj_set_style_text_color(U.cam_lbl,
@@ -692,6 +701,7 @@ static void ui_timer_cb(lv_timer_t *t)
                            cam_px + (size_t)y * 800, 800 * 2);
                 }
             }
+            U.cam_has_frame = 1;
         }
         cam_seq = cam_new;
     }
@@ -876,12 +886,13 @@ static void build_ui(void)
         BAMBU_LOGI("横屏浮窗模式：rotation=%d", g_rotation);
     }
 
-    U.cam_placeholder = lv_label_create(U.ui_root);
+    /* 放在 U.scr 而不是 ui_root：横屏会隐藏 ui_root，但占位仍要可见 */
+    U.cam_placeholder = lv_label_create(U.scr);
     lv_label_set_text(U.cam_placeholder, "云端状态\n摄像头未接入");
     lv_obj_set_style_text_font(U.cam_placeholder, g_font_large, 0);
     lv_obj_set_style_text_color(U.cam_placeholder, lv_color_hex(0x607D8B), 0);
     lv_obj_set_style_text_align(U.cam_placeholder, LV_TEXT_ALIGN_CENTER, 0);
-    lv_obj_align(U.cam_placeholder, LV_ALIGN_TOP_MID, 0, 430);
+    lv_obj_align(U.cam_placeholder, LV_ALIGN_CENTER, 0, 40);
     if (g_camera_expected)
         lv_obj_add_flag(U.cam_placeholder, LV_OBJ_FLAG_HIDDEN);
 
