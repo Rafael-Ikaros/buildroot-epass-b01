@@ -85,9 +85,9 @@ def summarize(samples, starts):
         },
         "wifi": sorted({s["wifi"] for s in samples}),
         "rssi_dbm": {
-            "min": min(s["rssi"] for s in samples),
-            "max": max(s["rssi"] for s in samples),
-            "first": first["rssi"],
+            "min": min((s["rssi"] for s in samples if s["rssi"] > -126), default=-127),
+            "max": max((s["rssi"] for s in samples if s["rssi"] > -126), default=-127),
+            "first_valid": next((s["rssi"] for s in samples if s["rssi"] > -126), -127),
             "last": last["rssi"],
         },
         "links": links,
@@ -135,7 +135,7 @@ def main():
         print(f"  RSS KB           : min {r['min']} / max {r['max']} / last {r['last']} / delta {r['delta']}")
         print(f"  WiFi             : {', '.join(s['wifi'])}")
         r = s["rssi_dbm"]
-        print(f"  RSSI dBm         : min {r['min']} / max {r['max']} / last {r['last']}")
+        print(f"  RSSI dBm         : min {r['min']} / max {r['max']} / last {r['last']} (startup -127 ignored)")
         print(f"  link samples     : {s['links']}")
         print(f"  MQTT             : attempts +{s['mqtt']['attempts']} / failures +{s['mqtt']['failures']} / disconnects +{s['mqtt']['disconnects']}")
         print(f"  camera states    : {s['camera_states']}")
