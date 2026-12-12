@@ -156,7 +156,7 @@ python3 tools/bambu_cloud_login.py --region cn \
 | 机型 | 状态 |
 | --- | --- |
 | A1 / A1 mini | 本地 JPEG 摄像头 + LAN MQTT + 云端回退 |
-| X2D | 纯云端状态已通；本地 RTSPS 探测已接，H.264 解码待接 |
+| X2D | 云端状态已通；RTSPS 探测 + RTP 解包/Cedrus 探测骨架已接，H.264 解码待接 |
 | X1 / P1 / H3C 等 | 当前不投入 |
 
 已确认的硬件边界：

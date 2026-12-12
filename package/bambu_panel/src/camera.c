@@ -1,6 +1,7 @@
 #include "camera.h"
 #include "log.h"
 #include "camera_rtsp.h"
+#include "cedrus_dec.h"
 
 #include <arpa/inet.h>
 #include <errno.h>
@@ -423,6 +424,11 @@ static void *rtsp_probe_thread(void *arg)
     char err[160] = "";
     set_state("X2D RTSPS 探测中…");
     if (bambu_rtsp_probe(url, err, sizeof(err)) == 0) {
+        char derr[128] = "";
+        if (cedrus_decoder_probe(derr, sizeof(derr)) == 0)
+            BAMBU_LOGI("X2D RTSPS 已连通；Cedrus H.264 解码节点就绪");
+        else
+            BAMBU_LOGW("X2D RTSPS 已连通；Cedrus 解码不可用：%s", derr);
         set_state("X2D RTSPS 已连通（待 H.264 解码）");
         BAMBU_LOGI("X2D RTSPS 探测成功；H.264 解码尚未接入");
     } else {

@@ -35,6 +35,8 @@ add_executable(bambu_panel
     input.c
     camera.c
     camera_rtsp.c
+    h264_rtp.c
+    cedrus_dec.c
 )
 
 target_include_directories(bambu_panel PRIVATE

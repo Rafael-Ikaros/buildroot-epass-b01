@@ -1,6 +1,6 @@
 # X2D 本地流预研（RTSPS:322 / H.264）
 
-状态：**RTSPS 探测已实现并本地假服务器验证；H.264 解码未接**。
+状态：**RTSPS 探测、RTP/H.264 解包、Cedrus 能力探测已实现；H.264 解码主循环未接**。
 当前没有局域网 X2D；板到开发机的 TCP 受 AP 隔离限制，未做板端真机探测。
 
 ## 1. 已确认的协议
@@ -57,6 +57,12 @@ rtsps://bblp:<access_code>@<printer_ip>:322/streaming/live/1
 2. 发 OPTIONS + DESCRIBE，检查 SDP 是否 H.264；
 3. 成功显示“RTSPS 已连通（待 H.264 解码）”，失败显示“RTSPS 不可用”；
 4. 不启动 JPEG、不消费视频、不做假画面。
+
+已加入：
+
+- `h264_rtp.c`：RTP 头解析、单 NAL/STAP-A/FU-A → Annex-B NAL；
+- `cedrus_dec.c`：`/dev/video0` V4L2 M2M 能力探测，要求 H.264 + NV12；
+- `tools/h264_rtp_test.c`：本机单测（单 NAL/STAP-A/FU-A 全过）。
 
 已验证：本机假 RTSPS（自签证书）返回 200 + H.264 SDP，`bambu_rtsp_probe()` 返回 0。
 
