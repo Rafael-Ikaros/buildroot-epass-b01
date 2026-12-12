@@ -34,6 +34,7 @@ add_executable(bambu_panel
     drm_ui.c
     input.c
     camera.c
+    camera_rtsp.c
 )
 
 target_include_directories(bambu_panel PRIVATE

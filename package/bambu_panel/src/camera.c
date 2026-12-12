@@ -1,5 +1,6 @@
 #include "camera.h"
 #include "log.h"
+#include "camera_rtsp.h"
 
 #include <arpa/inet.h>
 #include <errno.h>
@@ -35,6 +36,8 @@ static double now_ms(void)
 }
 
 static pthread_t g_thread;
+static pthread_t g_rtsp_thread;
+static int g_rtsp_thread_started;
 static pthread_mutex_t g_lock = PTHREAD_MUTEX_INITIALIZER;
 static volatile int g_stop;
 static volatile int g_started;
@@ -414,14 +417,52 @@ static int is_jpeg_camera_model(const char *model)
     return !strcasecmp(model, "A1") || !strcasecmp(model, "A1MINI");
 }
 
+static void *rtsp_probe_thread(void *arg)
+{
+    char *url = arg;
+    char err[160] = "";
+    set_state("X2D RTSPS 探测中…");
+    if (bambu_rtsp_probe(url, err, sizeof(err)) == 0) {
+        set_state("X2D RTSPS 已连通（待 H.264 解码）");
+        BAMBU_LOGI("X2D RTSPS 探测成功；H.264 解码尚未接入");
+    } else {
+        set_state("X2D RTSPS 不可用");
+        BAMBU_LOGW("X2D RTSPS 探测失败：%s", err);
+    }
+    free(url);
+    return NULL;
+}
+
 int bambu_camera_start(const bambu_config_t *cfg)
 {
     if (!cfg || !cfg->camera) return -1;
     if (!strcasecmp(cfg->printer_model, "X2D")) {
-        BAMBU_LOGW("X2D 本地流按 RTSPS:322/H.264 规划，当前版本未接解码；"
-                   "请先开启 Liveview，并等待 Cedrus 视频层");
-        set_state("X2D 本地 RTSPS 待接入");
-        return -1;
+        if (!strcasecmp(cfg->camera_protocol, "none")) {
+            set_state("X2D 未启用本地相机");
+            return -1;
+        }
+        char url[192];
+        if (cfg->rtsp_url[0]) {
+            snprintf(url, sizeof(url), "%s", cfg->rtsp_url);
+        } else if (cfg->printer_ip[0] && cfg->access_code[0]) {
+            snprintf(url, sizeof(url),
+                     "rtsps://bblp:%s@%s:322/streaming/live/1",
+                     cfg->access_code, cfg->printer_ip);
+        } else {
+            set_state("X2D 缺 printer_ip/access_code");
+            BAMBU_LOGW("X2D 本地流需要 printer_ip 和 access_code（或显式 rtsp_url）");
+            return -1;
+        }
+        char *copy = strdup(url);
+        if (!copy) return -1;
+        if (pthread_create(&g_rtsp_thread, NULL, rtsp_probe_thread, copy) != 0) {
+            free(copy);
+            BAMBU_LOGE("创建 X2D RTSPS 探测线程失败");
+            return -1;
+        }
+        g_rtsp_thread_started = 1;
+        BAMBU_LOGI("X2D RTSPS 探测线程已启动（不消费视频）");
+        return 0;
     }
     if (!is_jpeg_camera_model(cfg->printer_model)) {
         BAMBU_LOGW("机型 %s 的摄像头不是 A1/A1mini JPEG，当前版本未接", cfg->printer_model);
@@ -458,6 +499,10 @@ int bambu_camera_start(const bambu_config_t *cfg)
 
 void bambu_camera_stop(void)
 {
+    if (g_rtsp_thread_started) {
+        pthread_join(g_rtsp_thread, NULL);
+        g_rtsp_thread_started = 0;
+    }
     if (!g_started) return;
     g_stop = 1;
     pthread_mutex_lock(&g_lock);

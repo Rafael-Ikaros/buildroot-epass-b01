@@ -1,6 +1,7 @@
 # X2D 本地流预研（RTSPS:322 / H.264）
 
-状态：**预研完成，未接解码**。当前没有局域网 X2D，代码只预留配置/状态，不猜协议硬接。
+状态：**RTSPS 探测已实现并本地假服务器验证；H.264 解码未接**。
+当前没有局域网 X2D；板到开发机的 TCP 受 AP 隔离限制，未做板端真机探测。
 
 ## 1. 已确认的协议
 
@@ -50,8 +51,14 @@ rtsp_url=                 # 留空时按 IP/access_code 推导
 rtsps://bblp:<access_code>@<printer_ip>:322/streaming/live/1
 ```
 
-当前代码行为：`printer_model=X2D` 且 `camera=1` 时只把状态置为
-`X2D 本地 RTSPS 待接入`，不启动 JPEG 线程、不显示假画面。
+当前代码行为：`printer_model=X2D` 且 `camera=1` 时启动一个**轻量探测线程**：
+
+1. 按 `rtsp_url` 或 `rtsps://bblp:<code>@<ip>:322/streaming/live/1` 连接；
+2. 发 OPTIONS + DESCRIBE，检查 SDP 是否 H.264；
+3. 成功显示“RTSPS 已连通（待 H.264 解码）”，失败显示“RTSPS 不可用”；
+4. 不启动 JPEG、不消费视频、不做假画面。
+
+已验证：本机假 RTSPS（自签证书）返回 200 + H.264 SDP，`bambu_rtsp_probe()` 返回 0。
 
 ## 4. 本地优先 / 云端回退
 
