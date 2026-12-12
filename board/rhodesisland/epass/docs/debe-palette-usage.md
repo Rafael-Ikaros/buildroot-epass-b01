@@ -26,7 +26,7 @@ alpha**,可以做带透明的 overlay。
 # 默认表:开机即有灰阶 ramp(A=FF,RGB 从 000000 到 FFFFFF)
 xxd /sys/kernel/debe_palette/palette | head -3
 
-/etc/init.d/S01app stop        # 释放 DRM master
+/etc/init.d/S45app stop        # 释放 DRM master
 
 c8test -m ramp     # C8 主层:灰阶 → 彩虹 → 单项红色游标扫过 256 索引
 c8test -m anim     # framebuffer 静止、只旋转调色板,颜色流动=硬件查表

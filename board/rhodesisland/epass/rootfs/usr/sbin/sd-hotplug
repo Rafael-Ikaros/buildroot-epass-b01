@@ -27,7 +27,7 @@ case "$ACTION:$MDEV" in
         [ -d /sys/block/mmcblk0/mmcblk0p1 ] || warn
         ;;
     add:mmcblk0p1)
-        # S10mdev initial_scan coldplug 时 S01app(S01<S10) 已挂好, 跳过
+        # S10mdev initial_scan coldplug 时 S45app(S01<S10) 已挂好, 跳过
         grep -q '^/dev/mmcblk0p1 /sd ' /proc/mounts && exit 0
         if /usr/sbin/sdmount remount; then
             notify

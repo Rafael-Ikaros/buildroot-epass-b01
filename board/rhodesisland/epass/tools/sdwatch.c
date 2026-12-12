@@ -81,12 +81,12 @@ static int card_probe(void)
 
 // ---- 杀 app 进程树 ---------------------------------------------------------
 
-// supervise 是 sh 跑 /etc/init.d/S01app 的子 shell,comm 继承脚本名 "S01app";
+// supervise 是 sh 跑 /etc/init.d/S45app 的子 shell,comm 继承脚本名 "S45app";
 // comm 上限 15 字符,"system_maintenance" 会截断,统一按前 15 字符比。
 // mdev 也杀:不然后续 uevent(比如插 USB)还会按规则 exec 死 rootfs 上的
 // modprobe 之类,继续刷 ext4 error
 static const char *kill_names[] = {
-	"S01app", "app_360", "app_720", "system_maintenance", "quick_start",
+	"S45app", "app_360", "app_720", "system_maintenance", "quick_start",
 	"mdev",
 };
 
@@ -363,7 +363,7 @@ static int show_sderror_forever(void)
 
 int main(int argc, char **argv)
 {
-	// 面板单测入口:跳过守护直接渲染(正常系统先 S01app stop 再跑)
+	// 面板单测入口:跳过守护直接渲染(正常系统先 S45app stop 再跑)
 	if (argc > 1 && strcmp(argv[1], "test") == 0)
 		return show_sderror_forever();
 

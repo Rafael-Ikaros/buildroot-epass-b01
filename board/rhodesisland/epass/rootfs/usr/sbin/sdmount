@@ -1,6 +1,6 @@
 #!/bin/sh
 #
-# /sd 挂载唯一入口: S01app 与 mdev 热插拔都走这里, flock 串行化
+# /sd 挂载唯一入口: S45app 与 mdev 热插拔都走这里, flock 串行化
 # 用法: sdmount mount|umount|remount
 
 LOCK=/var/run/sdmount.lock
