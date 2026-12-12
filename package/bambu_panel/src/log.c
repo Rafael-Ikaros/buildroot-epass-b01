@@ -8,7 +8,8 @@
 #include <time.h>
 #include <unistd.h>
 
-#define LOG_MAX_BYTES (256 * 1024)
+#define LOG_MAX_BYTES (512 * 1024)
+#define LOG_BACKUPS 3
 
 static pthread_mutex_t g_lock = PTHREAD_MUTEX_INITIALIZER;
 static FILE *g_fp;
@@ -56,10 +57,15 @@ static void rotate_locked(void)
     fclose(g_fp);
     g_fp = NULL;
 
-    char bak[300];
-    snprintf(bak, sizeof(bak), "%s.1", g_path);
-    unlink(bak);
-    rename(g_path, bak);
+    char oldp[300], newp[300];
+    for (int i = LOG_BACKUPS - 1; i >= 1; i--) {
+        snprintf(oldp, sizeof(oldp), "%s.%d", g_path, i);
+        snprintf(newp, sizeof(newp), "%s.%d", g_path, i + 1);
+        rename(oldp, newp);
+    }
+    snprintf(oldp, sizeof(oldp), "%s", g_path);
+    snprintf(newp, sizeof(newp), "%s.1", g_path);
+    rename(oldp, newp);
     g_fp = fopen(g_path, "a");
 }
 

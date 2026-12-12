@@ -18,6 +18,7 @@
 #include <sys/select.h>
 #include <sys/socket.h>
 #include <sys/time.h>
+#include <time.h>
 #include <unistd.h>
 
 
@@ -48,6 +49,14 @@ static volatile int g_prev;
 static volatile int g_ready;
 static volatile uint32_t g_seq;
 static char g_state[96] = "摄像头未启动";
+static unsigned long g_frames;
+static unsigned long g_decode_errors;
+static unsigned long g_connect_errors;
+static unsigned long g_connects;
+static unsigned long g_reconnects;
+static time_t g_last_frame_at;
+static time_t g_last_err_log_at;
+static unsigned long g_frame_log_div;
 
 static void set_state(const char *msg)
 {
@@ -59,6 +68,42 @@ static void set_state(const char *msg)
 const char *bambu_camera_state_text(void)
 {
     return g_state;
+}
+
+void bambu_camera_get_stats(bambu_camera_stats_t *out)
+{
+    if (!out) return;
+    pthread_mutex_lock(&g_lock);
+    out->frames = g_frames;
+    out->decode_errors = g_decode_errors;
+    out->connect_errors = g_connect_errors;
+    out->connects = g_connects;
+    out->reconnects = g_reconnects;
+    out->last_frame_age_s = g_last_frame_at ? (long)(time(NULL) - g_last_frame_at) : -1;
+    pthread_mutex_unlock(&g_lock);
+}
+
+static void count_connect_error(void)
+{
+    pthread_mutex_lock(&g_lock);
+    g_connect_errors++;
+    pthread_mutex_unlock(&g_lock);
+}
+
+static void log_connect_error(const char *msg)
+{
+    time_t now = time(NULL);
+    if (now - g_last_err_log_at >= 30) {
+        g_last_err_log_at = now;
+        BAMBU_LOGW("%s", msg);
+    }
+}
+
+static void count_decode_error(void)
+{
+    pthread_mutex_lock(&g_lock);
+    g_decode_errors++;
+    pthread_mutex_unlock(&g_lock);
 }
 
 static int tcp_connect(const char *ip, int timeout_sec)
@@ -241,7 +286,7 @@ static void decode_jpeg(const uint8_t *jpeg, size_t len)
     free(rgb);
 
     double t_end = now_ms();
-    BAMBU_LOGI("摄像头画面：JPEG %dx%d（%zu 字节，setup %.0f / scan %.0f / resize %.0f / total %.0f ms）→ 预览 %dx%d",
+    BAMBU_LOGD("摄像头画面：JPEG %dx%d（%zu 字节，setup %.0f / scan %.0f / resize %.0f / total %.0f ms）→ 预览 %dx%d",
                orig_w, orig_h, len, t_setup - t_start, t_scan - t_setup,
                t_end - t_scan, t_end - t_start, ow, oh);
 
@@ -250,7 +295,15 @@ static void decode_jpeg(const uint8_t *jpeg, size_t len)
     g_pub = idx;
     g_seq++;
     g_ready = 1;
+    g_frames++;
+    g_last_frame_at = time(NULL);
+    g_frame_log_div++;
+    unsigned long frames = g_frames;
     pthread_mutex_unlock(&g_lock);
+
+    /* 默认 info 下每 30 帧留一条，避免逐帧刷日志把连续测试日志冲掉 */
+    if ((g_frame_log_div % 30) == 1)
+        BAMBU_LOGI("摄像头：累计 %lu 帧，最近 %.0f ms/帧", frames, t_end - t_start);
 }
 
 static void *camera_thread(void *arg)
@@ -277,7 +330,8 @@ static void *camera_thread(void *arg)
         set_state("正在连接摄像头…");
         int fd = tcp_connect(g_ip, 5);
         if (fd < 0) {
-            BAMBU_LOGW("摄像头 TCP 连接失败：%s:%d", g_ip, CAM_PORT);
+            count_connect_error();
+            log_connect_error("摄像头 TCP 连接失败");
             set_state("摄像头连接失败");
             sleep(5);
             continue;
@@ -289,7 +343,8 @@ static void *camera_thread(void *arg)
 
         SSL *ssl = SSL_new(ctx);
         if (!ssl || SSL_set_fd(ssl, fd) != 1 || SSL_connect(ssl) != 1) {
-            BAMBU_LOGW("摄像头 TLS 握手失败");
+            count_connect_error();
+            log_connect_error("摄像头 TLS 握手失败");
             set_state("摄像头 TLS 失败");
             if (ssl) SSL_free(ssl);
             close(fd);
@@ -311,6 +366,9 @@ static void *camera_thread(void *arg)
             continue;
         }
 
+        pthread_mutex_lock(&g_lock);
+        g_connects++;
+        pthread_mutex_unlock(&g_lock);
         set_state("实时画面");
         BAMBU_LOGI("摄像头已连接 %s:%d，等待 JPEG 帧", g_ip, CAM_PORT);
 
@@ -336,8 +394,11 @@ static void *camera_thread(void *arg)
         g_sock = -1;
         pthread_mutex_unlock(&g_lock);
         if (!g_stop) {
+            pthread_mutex_lock(&g_lock);
+            g_reconnects++;
+            pthread_mutex_unlock(&g_lock);
             set_state("摄像头流中断，重连中");
-            BAMBU_LOGW("摄像头流中断，5 秒后重连");
+            log_connect_error("摄像头流中断，5 秒后重连");
             sleep(5);
         }
     }

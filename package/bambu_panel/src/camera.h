@@ -11,3 +11,14 @@ void bambu_camera_stop(void);
 int bambu_camera_get_preview(uint16_t **pixels, int *width, int *height,
                              uint32_t *seq);
 const char *bambu_camera_state_text(void);
+
+typedef struct {
+    unsigned long frames;
+    unsigned long decode_errors;
+    unsigned long connect_errors;
+    unsigned long connects;
+    unsigned long reconnects;
+    long last_frame_age_s;
+} bambu_camera_stats_t;
+
+void bambu_camera_get_stats(bambu_camera_stats_t *out);

@@ -93,10 +93,34 @@ static void get_wlan_ip(char *out, size_t len)
     if (fd >= 0) close(fd);
 }
 
+static long read_rss_kb(void)
+{
+    FILE *f = fopen("/proc/self/statm", "r");
+    long total = 0, rss = 0;
+    if (f) {
+        if (fscanf(f, "%ld %ld", &total, &rss) != 2) rss = 0;
+        fclose(f);
+    }
+    return rss * (sysconf(_SC_PAGESIZE) / 1024);
+}
+
+static long read_uptime_s(void)
+{
+    FILE *f = fopen("/proc/uptime", "r");
+    double up = 0;
+    if (f) {
+        if (fscanf(f, "%lf", &up) != 1) up = 0;
+        fclose(f);
+    }
+    return (long)up;
+}
+
 static void write_health(const bambu_config_t *cfg)
 {
     bambu_status_t st;
     bambu_status_get(&st);
+    bambu_camera_stats_t cam;
+    bambu_camera_get_stats(&cam);
     char ip[32];
     get_wlan_ip(ip, sizeof(ip));
     char tmp[128];
@@ -104,12 +128,20 @@ static void write_health(const bambu_config_t *cfg)
     FILE *f = fopen(tmp, "w");
     if (!f) return;
     fprintf(f, "time=%ld\n", (long)time(NULL));
+    fprintf(f, "uptime_s=%ld\n", read_uptime_s());
+    fprintf(f, "rss_kb=%ld\n", read_rss_kb());
     fprintf(f, "mode=%s\n", bambu_mode_name(cfg->mode));
     fprintf(f, "rotation=%d\n", cfg->rotation);
     fprintf(f, "window_corner=%s\n", cfg->window_corner);
     fprintf(f, "wifi_ip=%s\n", ip);
     fprintf(f, "mqtt_link=%s\n", bambu_mqtt_link_text());
     fprintf(f, "camera=%s\n", bambu_camera_state_text());
+    fprintf(f, "cam_frames=%lu\n", cam.frames);
+    fprintf(f, "cam_decode_errors=%lu\n", cam.decode_errors);
+    fprintf(f, "cam_connect_errors=%lu\n", cam.connect_errors);
+    fprintf(f, "cam_connects=%lu\n", cam.connects);
+    fprintf(f, "cam_reconnects=%lu\n", cam.reconnects);
+    fprintf(f, "cam_last_frame_age_s=%ld\n", cam.last_frame_age_s);
     fprintf(f, "printer=%s\n", st.printer_name);
     fprintf(f, "serial=%s\n", st.serial);
     fprintf(f, "state=%s\n", st.state_cn);
@@ -200,6 +232,7 @@ int main(int argc, char **argv)
         BAMBU_LOGW("状态屏初始化失败，将以无界面方式继续运行（日志/状态文件仍可用）");
 
     time_t last_status = 0;
+    time_t last_health_log = 0;
     while (g_running) {
         if (bambu_ui_ready())
             bambu_ui_poll();
@@ -212,6 +245,20 @@ int main(int argc, char **argv)
             if (bambu_status_write_file(STATUS_PATH) != 0)
                 BAMBU_LOGW("写入状态文件 %s 失败", STATUS_PATH);
             write_health(&cfg);
+        }
+
+        if (last_health_log == 0 || now - last_health_log >= 60) {
+            last_health_log = now;
+            bambu_camera_stats_t cam;
+            bambu_camera_get_stats(&cam);
+            char ip[32];
+            get_wlan_ip(ip, sizeof(ip));
+            BAMBU_LOGI("[HEALTH] up=%lds rss=%ldKB wifi=%s link=%s cam=%s "
+                       "frames=%lu decode_err=%lu conn_err=%lu connects=%lu reconnects=%lu last_frame=%lds",
+                       read_uptime_s(), read_rss_kb(), ip, bambu_mqtt_link_text(),
+                       bambu_camera_state_text(), cam.frames, cam.decode_errors,
+                       cam.connect_errors, cam.connects, cam.reconnects,
+                       cam.last_frame_age_s);
         }
     }
 
