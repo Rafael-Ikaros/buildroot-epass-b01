@@ -31,11 +31,17 @@ static int g_tls_verify;
 static volatile int g_link;
 static volatile int g_connect_cloud;
 static uint32_t g_seq;
+static unsigned long g_attempts;
+static unsigned long g_failures;
+static unsigned long g_disconnects;
 
 static void on_connect(struct mosquitto *mosq, void *obj, int rc)
 {
     (void)obj;
     if (rc != 0) {
+        pthread_mutex_lock(&g_lock);
+        g_failures++;
+        pthread_mutex_unlock(&g_lock);
         BAMBU_LOGE("MQTT 连接被拒绝：%s", mosquitto_strerror(rc));
         bambu_status_set_connection(0, g_connect_cloud ?
             "云端 MQTT 鉴权失败，请重新登录" :
@@ -77,6 +83,7 @@ static void on_disconnect(struct mosquitto *mosq, void *obj, int rc)
     pthread_mutex_lock(&g_lock);
     g_connected = 0;
     g_link = BAMBU_LINK_OFFLINE;
+    g_disconnects++;
     pthread_mutex_unlock(&g_lock);
     if (!g_stop)
         BAMBU_LOGW("MQTT 连接断开（rc=%d）", rc);
@@ -188,6 +195,9 @@ static int run_mode(int cloud)
 
     const char *host = cloud ? "cn.mqtt.bambulab.com" : g_ip;
     BAMBU_LOGI("正在连接 %s MQTT：%s:8883", cloud ? "云端" : "LAN", host);
+    pthread_mutex_lock(&g_lock);
+    g_attempts++;
+    pthread_mutex_unlock(&g_lock);
     int rc = mosquitto_connect(mosq, host, BAMBU_MQTT_PORT, 15);
     if (rc != MOSQ_ERR_SUCCESS) {
         BAMBU_LOGW("%s MQTT 连接失败：%s", cloud ? "云端" : "LAN", mosquitto_strerror(rc));
@@ -440,6 +450,16 @@ int bambu_mqtt_connected(void)
 bambu_link_kind_t bambu_mqtt_link_kind(void)
 {
     return (bambu_link_kind_t)g_link;
+}
+
+void bambu_mqtt_get_stats(bambu_mqtt_stats_t *out)
+{
+    if (!out) return;
+    pthread_mutex_lock(&g_lock);
+    out->attempts = g_attempts;
+    out->failures = g_failures;
+    out->disconnects = g_disconnects;
+    pthread_mutex_unlock(&g_lock);
 }
 
 const char *bambu_mqtt_link_text(void)

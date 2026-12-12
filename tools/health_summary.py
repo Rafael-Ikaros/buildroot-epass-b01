@@ -16,7 +16,8 @@ from datetime import datetime
 HEALTH_RE = re.compile(
     r"\[(?P<ts>[^\]]+)\]\s+\[INFO\]\s+\[HEALTH\]\s+"
     r"up=(?P<up>\d+)s\s+rss=(?P<rss>\d+)KB\s+wifi=(?P<wifi>\S+)\s+"
-    r"rssi=(?P<rssi>-?\d+)dBm\s+link=(?P<link>.+?)\s+cam=(?P<cam>.+?)\s+"
+    r"rssi=(?P<rssi>-?\d+)dBm\s+link=(?P<link>.+?)\s+"
+    r"mqtt=(?P<ma>\d+)/(?P<mf>\d+)/(?P<md>\d+)\s+cam=(?P<cam>.+?)\s+"
     r"frames=(?P<frames>\d+)\s+decode_err=(?P<decode>\d+)\s+"
     r"conn_err=(?P<conn>\d+)\s+connects=(?P<connects>\d+)\s+"
     r"reconnects=(?P<reconnects>\d+)\s+last_frame=(?P<age>-?\d+)s"
@@ -41,6 +42,9 @@ def parse(path):
                 "wifi": d["wifi"],
                 "rssi": int(d["rssi"]),
                 "link": d["link"],
+                "ma": int(d["ma"]),
+                "mf": int(d["mf"]),
+                "md": int(d["md"]),
                 "cam": d["cam"],
                 "frames": int(d["frames"]),
                 "decode": int(d["decode"]),
@@ -87,6 +91,11 @@ def summarize(samples, starts):
             "last": last["rssi"],
         },
         "links": links,
+        "mqtt": {
+            "attempts": last["ma"] - first["ma"],
+            "failures": last["mf"] - first["mf"],
+            "disconnects": last["md"] - first["md"],
+        },
         "camera_states": cams,
         "frames": {
             "first": first["frames"],
@@ -128,6 +137,7 @@ def main():
         r = s["rssi_dbm"]
         print(f"  RSSI dBm         : min {r['min']} / max {r['max']} / last {r['last']}")
         print(f"  link samples     : {s['links']}")
+        print(f"  MQTT             : attempts +{s['mqtt']['attempts']} / failures +{s['mqtt']['failures']} / disconnects +{s['mqtt']['disconnects']}")
         print(f"  camera states    : {s['camera_states']}")
         print(f"  frames           : +{s['frames']['delta']} (last {s['frames']['last']})")
         print(f"  decode errors    : +{s['decode_errors_delta']}")

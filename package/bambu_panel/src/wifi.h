@@ -7,5 +7,8 @@
 int bambu_wifi_apply(const bambu_config_t *cfg);
 int bambu_wifi_has_ip(void);
 
+/* wlan0 IPv4；成功返回 0 */
+int bambu_wifi_ip(char *out, size_t len);
+
 /* wlan0 信号 dBm；不可用时返回 -127 */
 int bambu_wifi_rssi(void);

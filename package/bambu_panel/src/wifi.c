@@ -1,9 +1,13 @@
 #include "wifi.h"
 #include "log.h"
 
+#include <arpa/inet.h>
+#include <net/if.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <sys/ioctl.h>
+#include <sys/socket.h>
 #include <time.h>
 #include <unistd.h>
 
@@ -24,6 +28,22 @@ static int contains_unsafe(const char *s)
         if (*s == '"' || *s == '\\' || *s == '\n' || *s == '\r')
             return 1;
     }
+    return 0;
+}
+
+int bambu_wifi_ip(char *out, size_t len)
+{
+    if (!out || !len) return -1;
+    int fd = socket(AF_INET, SOCK_DGRAM, 0);
+    if (fd < 0) return -1;
+    struct ifreq ifr;
+    memset(&ifr, 0, sizeof(ifr));
+    snprintf(ifr.ifr_name, sizeof(ifr.ifr_name), "wlan0");
+    int rc = ioctl(fd, SIOCGIFADDR, &ifr);
+    close(fd);
+    if (rc != 0) return -1;
+    struct sockaddr_in *sin = (struct sockaddr_in *)&ifr.ifr_addr;
+    snprintf(out, len, "%s", inet_ntoa(sin->sin_addr));
     return 0;
 }
 

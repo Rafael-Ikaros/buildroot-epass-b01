@@ -63,6 +63,7 @@ static struct {
     lv_obj_t *temp_chamber_lbl;
     lv_obj_t *msg_lbl;
     lv_obj_t *link_lbl;
+    lv_obj_t *net_lbl;
     lv_obj_t *win_root;
     lv_obj_t *win_name_lbl;
     lv_obj_t *win_state_lbl;
@@ -683,11 +684,21 @@ static void ui_timer_cb(lv_timer_t *t)
         fps_last_frames = cst.frames;
     }
     int rssi = bambu_wifi_rssi();
+    char rssi_txt[16];
+    if (rssi > -126) snprintf(rssi_txt, sizeof(rssi_txt), "%d dBm", rssi);
+    else snprintf(rssi_txt, sizeof(rssi_txt), "--");
 
+    if (U.net_lbl) {
+        char ip[32];
+        if (bambu_wifi_ip(ip, sizeof(ip)) == 0)
+            lv_label_set_text_fmt(U.net_lbl, "%s\n%s", ip, rssi_txt);
+        else
+            lv_label_set_text(U.net_lbl, "无 IP");
+    }
     if (U.diag_lbl)
-        lv_label_set_text_fmt(U.diag_lbl, "帧 %lu  %d.%dfps  错 %lu  %ddBm",
+        lv_label_set_text_fmt(U.diag_lbl, "帧 %lu  %d.%dfps  错 %lu  %s",
                               cst.frames, fps_x10 / 10, fps_x10 % 10,
-                              cst.decode_errors + cst.connect_errors, rssi);
+                              cst.decode_errors + cst.connect_errors, rssi_txt);
     if (U.win_diag_lbl) {
         if (st.error) {
             lv_label_set_text(U.win_diag_lbl, st.message);
@@ -1003,6 +1014,13 @@ static void build_ui(void)
     lv_obj_set_style_text_font(U.link_lbl, g_font_small, 0);
     lv_obj_set_style_text_color(U.link_lbl, lv_color_hex(0xFFB300), 0);
     lv_obj_align(U.link_lbl, LV_ALIGN_BOTTOM_RIGHT, -20, -18);
+
+    U.net_lbl = lv_label_create(U.ui_root);
+    lv_label_set_text(U.net_lbl, "--");
+    lv_obj_set_style_text_font(U.net_lbl, g_font_small, 0);
+    lv_obj_set_style_text_color(U.net_lbl, lv_color_hex(0x607D8B), 0);
+    lv_obj_set_style_text_align(U.net_lbl, LV_TEXT_ALIGN_RIGHT, 0);
+    lv_obj_align(U.net_lbl, LV_ALIGN_TOP_RIGHT, -20, 24);
 
     U.cam_lbl = lv_label_create(U.ui_root);
     lv_label_set_text(U.cam_lbl, "相机：未启动");

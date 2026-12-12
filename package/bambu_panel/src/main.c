@@ -121,6 +121,8 @@ static void write_health(const bambu_config_t *cfg)
     bambu_status_get(&st);
     bambu_camera_stats_t cam;
     bambu_camera_get_stats(&cam);
+    bambu_mqtt_stats_t mst;
+    bambu_mqtt_get_stats(&mst);
     char ip[32];
     get_wlan_ip(ip, sizeof(ip));
     int rssi = bambu_wifi_rssi();
@@ -137,6 +139,9 @@ static void write_health(const bambu_config_t *cfg)
     fprintf(f, "wifi_ip=%s\n", ip);
     fprintf(f, "wifi_rssi_dbm=%d\n", rssi);
     fprintf(f, "mqtt_link=%s\n", bambu_mqtt_link_text());
+    fprintf(f, "mqtt_attempts=%lu\n", mst.attempts);
+    fprintf(f, "mqtt_failures=%lu\n", mst.failures);
+    fprintf(f, "mqtt_disconnects=%lu\n", mst.disconnects);
     fprintf(f, "camera=%s\n", bambu_camera_state_text());
     fprintf(f, "cam_frames=%lu\n", cam.frames);
     fprintf(f, "cam_decode_errors=%lu\n", cam.decode_errors);
@@ -256,9 +261,12 @@ int main(int argc, char **argv)
             char ip[32];
             get_wlan_ip(ip, sizeof(ip));
             int rssi = bambu_wifi_rssi();
-            BAMBU_LOGI("[HEALTH] up=%lds rss=%ldKB wifi=%s rssi=%ddBm link=%s cam=%s "
+            bambu_mqtt_stats_t mst;
+            bambu_mqtt_get_stats(&mst);
+            BAMBU_LOGI("[HEALTH] up=%lds rss=%ldKB wifi=%s rssi=%ddBm link=%s mqtt=%lu/%lu/%lu cam=%s "
                        "frames=%lu decode_err=%lu conn_err=%lu connects=%lu reconnects=%lu last_frame=%lds",
                        read_uptime_s(), read_rss_kb(), ip, rssi, bambu_mqtt_link_text(),
+                       mst.attempts, mst.failures, mst.disconnects,
                        bambu_camera_state_text(), cam.frames, cam.decode_errors,
                        cam.connect_errors, cam.connects, cam.reconnects,
                        cam.last_frame_age_s);
