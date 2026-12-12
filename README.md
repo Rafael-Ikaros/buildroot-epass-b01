@@ -114,12 +114,12 @@ tls_verify=0             # 局域网自签名证书
 - `rotation=0/90/180/270`：上位机写配置，重启生效；
 - 竖屏 0/180：仪表盘 + 摄像头 overlay；
 - 横屏 90/270：摄像头全屏 plane + 右上浮窗 plane；
-- 浮窗位置由 `window_corner` 控制；浮窗 plane 当前是 DRM `alpha=220/255` 整层半透明；
+- 浮窗位置由 `window_corner` 控制；浮窗走 ARGB8888 plane，像素级 alpha（背景 80%、圆角透明）；
 - UI 不做整屏软件旋转；元素按方向单独旋转/重排。
 
 横屏 90：
 
-![横屏 90](docs/screenshots/bambu_landscape_90.png)
+![横屏 90](docs/screenshots/bambu_landscape_90_argb.png)
 
 横屏 270：
 
@@ -166,7 +166,7 @@ python3 tools/bambu_cloud_login.py --region cn \
 ## 已知限制 / 下一步
 
 - X2D 云端摄像头是 TUTK P2P（闭源 SDK），暂不接；
-- 横屏浮窗还是 plane 级 alpha，像素级 ARGB 透明待补；
+- 横屏浮窗已是 ARGB8888 逐像素 alpha；
 - A1/A1 mini 的 JPEG 是软件解码（F1C 无 JPEG 硬解）；
 - 不播放本地视频；
 - 后续优先：X2D 本地 RTSPS:322 → Cedrus H.264 → NV12 视频层；ARGB 浮窗。

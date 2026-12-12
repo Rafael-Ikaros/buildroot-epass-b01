@@ -195,13 +195,13 @@ static int plane_get_type(uint32_t plane_id, uint64_t *type)
     return found;
 }
 
-static int plane_supports_rgb565(uint32_t plane_id)
+static int plane_supports_format(uint32_t plane_id, uint32_t format)
 {
     drmModePlane *p = drmModeGetPlane(U.fd, plane_id);
     if (!p) return 0;
     int ok = 0;
     for (uint32_t i = 0; i < p->count_formats; i++) {
-        if (p->formats[i] == DRM_FORMAT_RGB565) { ok = 1; break; }
+        if (p->formats[i] == format) { ok = 1; break; }
     }
     drmModeFreePlane(p);
     return ok;
@@ -231,7 +231,35 @@ static int alloc_dumb_fb(int w, int h, uint32_t *handle, uint32_t *fb,
     return drmModeAddFB(U.fd, w, h, 16, 16, create.pitch, create.handle, fb);
 }
 
-static int collect_overlays(uint32_t *out, int max)
+static int alloc_dumb_fb_argb(int w, int h, uint32_t *handle, uint32_t *fb,
+                              uint8_t **map, uint32_t *pitch)
+{
+    struct drm_mode_create_dumb create = {
+        .width = (uint32_t)w,
+        .height = (uint32_t)h,
+        .bpp = 32,
+    };
+    if (drmIoctl(U.fd, DRM_IOCTL_MODE_CREATE_DUMB, &create) != 0)
+        return -1;
+    *handle = create.handle;
+    *pitch = create.pitch;
+    struct drm_mode_map_dumb m = { .handle = create.handle };
+    if (drmIoctl(U.fd, DRM_IOCTL_MODE_MAP_DUMB, &m) != 0)
+        return -1;
+    void *p = mmap(NULL, create.size, PROT_READ | PROT_WRITE, MAP_SHARED,
+                   U.fd, m.offset);
+    if (p == MAP_FAILED)
+        return -1;
+    *map = p;
+    memset(p, 0, create.size);
+    uint32_t handles[4] = { create.handle, 0, 0, 0 };
+    uint32_t pitches[4] = { create.pitch, 0, 0, 0 };
+    uint32_t offsets[4] = { 0, 0, 0, 0 };
+    return drmModeAddFB2(U.fd, w, h, DRM_FORMAT_ARGB8888,
+                         handles, pitches, offsets, fb, 0);
+}
+
+static int collect_overlays_format(uint32_t format, uint32_t *out, int max)
 {
     drmModePlaneRes *pres = drmModeGetPlaneResources(U.fd);
     if (!pres) return 0;
@@ -256,13 +284,18 @@ static int collect_overlays(uint32_t *out, int max)
         if (!p) continue;
         int possible = (p->possible_crtcs & (1u << crtc_idx)) != 0;
         drmModeFreePlane(p);
-        if (!possible || !plane_supports_rgb565(id)) continue;
+        if (!possible || !plane_supports_format(id, format)) continue;
         uint64_t type = 0;
         if (plane_get_type(id, &type) == 0 && type == DRM_PLANE_TYPE_OVERLAY)
             out[n++] = id;
     }
     drmModeFreePlaneResources(pres);
     return n;
+}
+
+static int collect_overlays(uint32_t *out, int max)
+{
+    return collect_overlays_format(DRM_FORMAT_RGB565, out, max);
 }
 
 static void set_plane_alpha_prop(uint32_t id, uint8_t alpha)
@@ -307,6 +340,8 @@ static int setup_camera_plane(void)
         BAMBU_LOGW("没有找到可用的 RGB565 overlay plane，摄像头继续软件直写");
         return -1;
     }
+    uint32_t win_overlays[4] = {0};
+    int wn = collect_overlays_format(DRM_FORMAT_ARGB8888, win_overlays, 4);
 
     int landscape = (g_rotation == 90 || g_rotation == 270);
     int cw = 800, ch = landscape ? 1280 : 600;
@@ -328,14 +363,20 @@ static int setup_camera_plane(void)
     U.cam_ok = 1;
 
     if (landscape) {
-        if (n < 2) {
-            BAMBU_LOGW("没有第二个 overlay plane，横屏浮窗无法启用");
+        U.win_plane = 0;
+        for (int i = 0; i < wn; i++) {
+            if (win_overlays[i] != U.cam_plane) {
+                U.win_plane = win_overlays[i];
+                break;
+            }
+        }
+        if (!U.win_plane) {
+            BAMBU_LOGW("没有可用的 ARGB8888 overlay plane，横屏浮窗无法启用");
             return 0;
         }
-        if (alloc_dumb_fb(260, 360, &U.win_handle, &U.win_fb,
-                          &U.win_map, &U.win_pitch) != 0)
+        if (alloc_dumb_fb_argb(260, 360, &U.win_handle, &U.win_fb,
+                               &U.win_map, &U.win_pitch) != 0)
             return 0;
-        U.win_plane = overlays[1];
         if (drmModeSetPlane(U.fd, U.win_plane, U.crtc, U.win_fb, 0,
                             win_panel_x(), win_panel_y(), 260, 360,
                             0, 0, 260 << 16, 360 << 16) != 0) {
@@ -343,9 +384,9 @@ static int setup_camera_plane(void)
             return 0;
         }
         set_plane_zpos(U.win_plane, 2);
-        set_plane_alpha_prop(U.win_plane, 220);
+        set_plane_alpha_prop(U.win_plane, 255);
         U.win_ok = 1;
-        BAMBU_LOGI("横屏图层：camera plane=%u，window plane=%u",
+        BAMBU_LOGI("横屏图层：camera plane=%u RGB565，window plane=%u ARGB8888",
                    U.cam_plane, U.win_plane);
     } else {
         BAMBU_LOGI("摄像头硬件图层已启用：plane=%u，RGB565", U.cam_plane);
@@ -409,11 +450,40 @@ static int camera_plane_push(const uint16_t *src)
 
 static void copy_window_plane(void)
 {
-    if (!U.win_ok || !U.win_map || !U.map) return;
-    for (int y = 0; y < 360; y++)
-        memcpy(U.win_map + (size_t)y * U.win_pitch,
-               U.map + (size_t)(win_panel_y() + y) * U.pitch +
-                   (size_t)win_panel_x() * 2, 260 * 2);
+    if (!U.win_ok || !U.win_map || !U.win_root) return;
+
+    lv_draw_buf_t *snap = lv_snapshot_take(U.win_root, LV_COLOR_FORMAT_ARGB8888);
+    if (!snap || !snap->data) {
+        BAMBU_LOGW("浮窗 ARGB 快照失败");
+        if (snap) lv_draw_buf_destroy(snap);
+        return;
+    }
+
+    uint32_t sw = snap->header.w;
+    uint32_t sh = snap->header.h;
+    uint32_t sstride = snap->header.stride / 4;
+    const uint32_t *src = (const uint32_t *)snap->data;
+    uint32_t *dst = (uint32_t *)U.win_map;
+    uint32_t dstride = U.win_pitch / 4;
+
+    for (int y = 0; y < 360; y++) {
+        for (int x = 0; x < 260; x++) {
+            int sx, sy;
+            if (g_rotation == 90) {
+                sx = y;
+                sy = (int)sh - 1 - x;
+            } else {
+                sx = (int)sw - 1 - y;
+                sy = x;
+            }
+            uint32_t pixel = 0;
+            if (sx >= 0 && sx < (int)sw && sy >= 0 && sy < (int)sh)
+                pixel = src[(size_t)sy * sstride + sx];
+            dst[(size_t)y * dstride + x] = pixel;
+        }
+    }
+    lv_draw_buf_destroy(snap);
+
     drmModeSetPlane(U.fd, U.win_plane, U.crtc, U.win_fb, 0,
                     win_panel_x(), win_panel_y(), 260, 360,
                     0, 0, 260 << 16, 360 << 16);
@@ -595,6 +665,9 @@ static void ui_timer_cb(lv_timer_t *t)
     }
     if (U.win_cam_lbl) {
         lv_label_set_text_fmt(U.win_cam_lbl, "相机：%s", cam_state);
+        lv_obj_set_style_text_color(U.win_cam_lbl,
+            (strstr(cam_state, "实时") || strstr(cam_state, "已连接")) ?
+                lv_color_hex(0x00E676) : lv_color_hex(0x90A4AE), 0);
         U.win_dirty = 1;
     }
 
@@ -878,17 +951,12 @@ static void build_ui(void)
         lv_obj_set_size(U.win_root, 360, 260);
         lv_obj_set_pos(U.win_root, win_panel_x() - 50, win_panel_y() + 50);
         lv_obj_set_style_bg_color(U.win_root, lv_color_hex(0x101418), 0);
-        lv_obj_set_style_bg_opa(U.win_root, LV_OPA_COVER, 0);
+        lv_obj_set_style_bg_opa(U.win_root, LV_OPA_80, 0);
         lv_obj_set_style_border_color(U.win_root, lv_color_hex(0x35505A), 0);
         lv_obj_set_style_border_width(U.win_root, 2, 0);
         lv_obj_set_style_radius(U.win_root, 16, 0);
         lv_obj_set_style_pad_all(U.win_root, 10, 0);
         lv_obj_remove_flag(U.win_root, LV_OBJ_FLAG_SCROLLABLE);
-        lv_obj_set_style_transform_pivot_x(U.win_root, 180, 0);
-        lv_obj_set_style_transform_pivot_y(U.win_root, 130, 0);
-        lv_obj_set_style_transform_rotation(U.win_root,
-                                            g_rotation == 90 ? 900 : 2700, 0);
-
         U.win_name_lbl = lv_label_create(U.win_root);
         lv_label_set_text(U.win_name_lbl, "未配置");
         lv_obj_set_style_text_font(U.win_name_lbl, g_font_small, 0);
@@ -927,7 +995,8 @@ static void build_ui(void)
         U.win_link_lbl = lv_label_create(U.win_root);
         lv_label_set_text(U.win_link_lbl, "离线");
         lv_obj_set_style_text_font(U.win_link_lbl, g_font_small, 0);
-        lv_obj_align(U.win_link_lbl, LV_ALIGN_BOTTOM_RIGHT, -6, -4);
+        lv_obj_align(U.win_link_lbl, LV_ALIGN_TOP_RIGHT, -6, 224);
+        U.win_dirty = 1;
     }
 
     if (g_keys_enabled) {
