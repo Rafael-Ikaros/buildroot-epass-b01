@@ -435,8 +435,11 @@ void bambu_mqtt_stop(void)
     if (!g_started) return;
     g_stop = 1;
     pthread_mutex_lock(&g_lock);
-    if (g_mosq) mosquitto_disconnect(g_mosq);
+    struct mosquitto *mosq = g_mosq;
+    if (mosq) mosquitto_disconnect(mosq);
     pthread_mutex_unlock(&g_lock);
+    /* 唤醒阻塞在 loop_forever() 的 MQTT 线程，避免关机时永久 join */
+    if (mosq) mosquitto_loop_stop(mosq, true);
     pthread_join(g_thread, NULL);
     g_connected = 0;
     g_started = 0;

@@ -39,6 +39,7 @@ cat /assets/bambu_health.txt
 - `bambulab.log.1` / `.2` / `.3`（存在就取）
 - `bambu_health.txt`
 - `bambulab_status.txt`
+- `bambu_supervisor.log`（app 启动/退出码/重启记录）
 
 按时间从旧到新拼起来：
 

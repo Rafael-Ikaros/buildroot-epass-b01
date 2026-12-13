@@ -31,6 +31,12 @@ static int g_lock_fd = -1;
 static pthread_t g_mock_thread;
 static volatile int g_mock_stop;
 
+static void on_shutdown_timeout(int sig)
+{
+    (void)sig;
+    _exit(0);
+}
+
 static int acquire_single_instance(void)
 {
     g_lock_fd = open("/tmp/bambu_panel.lock", O_CREAT | O_RDWR, 0644);
@@ -198,7 +204,7 @@ int main(int argc, char **argv)
 
     if (acquire_single_instance() != 0) {
         BAMBU_LOGW("已有 bambu_panel 实例在运行，本实例退出，避免抢 DRM");
-        return 0;
+        return 75;
     }
 
     if (loaded != 0) {
@@ -274,12 +280,20 @@ int main(int argc, char **argv)
     }
 
     BAMBU_LOGI("收到退出信号，正在停止…");
+    /* 任一 stop 路径卡住时，最多 12 秒后强制退出；S45app 会再拉起 */
+    signal(SIGALRM, on_shutdown_timeout);
+    alarm(12);
     g_mock_stop = 1;
     if (g_mock_thread) pthread_join(g_mock_thread, NULL);
+    BAMBU_LOGI("停止 MQTT…");
     bambu_mqtt_stop();
+    BAMBU_LOGI("MQTT 已停止");
+    BAMBU_LOGI("停止摄像头…");
     bambu_camera_stop();
+    BAMBU_LOGI("摄像头已停止");
     bambu_ui_deinit();
     bambu_status_write_file(STATUS_PATH);
+    alarm(0);
     BAMBU_LOGI("Bambu 面板已退出");
     bambu_log_close();
     release_single_instance();

@@ -6,16 +6,27 @@
 # 如果它不存在（例如只刷了旧 rootfs），回退到 /root/app_720，避免变砖。
 #
 # 退出码约定：
-#   0 = 正常退出，停止监护
+#   0 = 正常退出，5 秒后重启（避免系统 SIGTERM 后黑屏不复位）
 #   3 = 关机
 #   其它 = 异常退出，2 秒后重启
+#   若退出时仍有另一个 bambu_panel，先等 10 秒，不反复抢 DRM
 
 APP=/usr/bin/bambu_panel
 FALLBACK=/root/app_720
 PIDFILE=/var/run/bambu_panel.pid
+SLOG=/assets/bambu_supervisor.log
 
 log() {
     echo "bambu_panel_supervisor: $*" > /dev/kmsg
+}
+
+slog() {
+    if [ -f "$SLOG" ] && [ "$(wc -c < "$SLOG" 2>/dev/null)" -gt 65536 ]; then
+        mv -f "$SLOG" "$SLOG.1"
+    fi
+    up=$(cut -d. -f1 /proc/uptime 2>/dev/null)
+    echo "up=${up:-?} $*" >> "$SLOG"
+    log "$*"
 }
 
 release_splash() {
@@ -37,6 +48,7 @@ supervise() {
     cd /root || exit 1
     release_splash
     killall quick_start 2> /dev/null
+    slog "supervisor start"
 
     while true; do
         target="$APP"
@@ -50,25 +62,29 @@ supervise() {
             continue
         fi
 
-        log "starting $target"
+        slog "starting $target"
         # UI 降优先级，把 CPU 让给 xradio_bh / 网络软中断
         nice -n 19 "$target" > /dev/null 2>&1
         ret=$?
-        case "$ret" in
-            0)
-                log "主程序正常退出"
-                break
-                ;;
-            3)
-                log "收到关机请求"
-                poweroff
-                break
-                ;;
-            *)
-                log "主程序异常退出（$ret），2 秒后重启"
-                sleep 2
-                ;;
-        esac
+        slog "app exit code $ret"
+
+        if [ "$ret" = "3" ]; then
+            slog "shutdown request"
+            poweroff
+            break
+        fi
+        if pidof bambu_panel > /dev/null 2>&1; then
+            slog "another bambu_panel alive; wait 10s"
+            sleep 10
+            continue
+        fi
+        if [ "$ret" = "0" ]; then
+            slog "clean exit; restart in 5s"
+            sleep 5
+        else
+            slog "abnormal exit; restart in 2s"
+            sleep 2
+        fi
     done
     rm -f "$PIDFILE"
 }
