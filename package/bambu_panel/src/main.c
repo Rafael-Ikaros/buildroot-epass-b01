@@ -39,8 +39,12 @@ static void on_shutdown_timeout(int sig)
 
 static int acquire_single_instance(void)
 {
-    g_lock_fd = open("/tmp/bambu_panel.lock", O_CREAT | O_RDWR, 0644);
+    /* O_CLOEXEC 必须加：system()/popen() 的子进程绝不能继承这把 flock，
+       否则 wpa_supplicant 等后台进程会在 App 退出后继续占锁，导致新实例永远
+       以 75 退出、S45app 无限重启、屏幕黑屏。 */
+    g_lock_fd = open("/tmp/bambu_panel.lock", O_CREAT | O_RDWR | O_CLOEXEC, 0644);
     if (g_lock_fd < 0) return 0;
+    fcntl(g_lock_fd, F_SETFD, FD_CLOEXEC);
     if (flock(g_lock_fd, LOCK_EX | LOCK_NB) != 0) {
         close(g_lock_fd);
         g_lock_fd = -1;
